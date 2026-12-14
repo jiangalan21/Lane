@@ -1,0 +1,9 @@
+{
+  "app": "npx tsx bin/lane.ts",
+  "watch": {
+    "include": ["bin/**", "lib/**", "../backend/src/**"]
+  },
+  "context": {
+    "@aws-cdk/core:checkSecretUsage": true
+  }
+}
