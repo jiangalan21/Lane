@@ -2,7 +2,7 @@
 
 Everything Lane runs on in AWS is defined here, in TypeScript. Lambda code lives in [`../backend`](../backend).
 
-Region: `us-west-2` (Oregon).
+Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 
 ## What's deployed today
 
@@ -15,22 +15,22 @@ Region: `us-west-2` (Oregon).
 ## One-time setup
 
 1. Install [Node 22](https://nodejs.org/) and the [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
-2. In the AWS console, sign in as root, turn on MFA, and create an IAM Identity Center user with the `AdministratorAccess` permission set on your account.
-3. Sign the CLI in as that user:
+2. Sign the CLI in to your AWS project (opens a browser; credentials last 12 hours and renew for up to 90 days):
 
    ```bash
-   aws configure sso          # profile name: lane, region: us-west-2
-   aws sso login --profile lane
+   aws configure set region us-east-2 --profile lane
+   aws login --region us-east-2 --profile lane
+   aws sts get-caller-identity --profile lane   # should print your account id
    ```
 
-4. Install dependencies (once per clone):
+3. Install dependencies (once per clone):
 
    ```bash
    cd backend && npm install && cd ..
    cd infra && npm install
    ```
 
-5. Bootstrap CDK in the account (once per account and region):
+4. Bootstrap CDK in the account (once per account and region):
 
    ```bash
    npx cdk bootstrap --profile lane
@@ -41,7 +41,7 @@ Region: `us-west-2` (Oregon).
 Run these from `infra/`:
 
 ```bash
-aws sso login --profile lane      # when your session expires
+aws login --profile lane          # when your credentials expire
 npx cdk diff --profile lane       # see what would change
 npx cdk deploy --profile lane     # deploy; prints ApiUrl at the end
 npx cdk destroy --profile lane    # tear the stack down

@@ -5,10 +5,10 @@ import { LaneStack } from '../lib/lane-stack.js';
 const app = new cdk.App();
 
 new LaneStack(app, 'LaneStack', {
-  // Deploy to whatever account your AWS CLI profile points at, in Oregon.
+  // Deploy to whatever account your AWS CLI profile points at, in Ohio, where your AWS project lives.
   env: {
     account: process.env.CDK_DEFAULT_ACCOUNT,
-    region: 'us-west-2',
+    region: 'us-east-2',
   },
 });
 
