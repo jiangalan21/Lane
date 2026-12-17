@@ -8,9 +8,36 @@ Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 
 | Piece | What it is |
 | --- | --- |
-| `HelloFn` | A Node 22 Lambda (arm64, 128 MB) that returns a JSON greeting |
-| `LaneApi` | An API Gateway HTTP API with `GET /hello` routed to `HelloFn` |
-| `ApiUrl` output | The public base URL of the API |
+| `EntriesTable` | DynamoDB table, `PK = USER#<userId>`, `SK = ENTRY#<ulid>`, provisioned at 5 read / 5 write units (always free). Kept if the stack is destroyed |
+| Entry Lambdas | One Node 22 function per route, each allowed exactly one table action |
+| `HelloFn` | The Day 1 test function |
+| `LaneApi` | API Gateway HTTP API, throttled to 10 requests/second |
+
+### Routes
+
+| Route | Lambda | Table permission | Success |
+| --- | --- | --- | --- |
+| `POST /entries` | `CreateEntryFn` | `PutItem` | `201` + the entry |
+| `GET /entries?limit=&cursor=` | `ListEntriesFn` | `Query` | `200` + `{ entries, nextCursor }`, newest first |
+| `GET /entries/{id}` | `GetEntryFn` | `GetItem` | `200` + the entry |
+| `PUT /entries/{id}` | `UpdateEntryFn` | `UpdateItem` | `200` + the updated entry (send any of `title`, `mood`, `answers`) |
+| `DELETE /entries/{id}` | `DeleteEntryFn` | `DeleteItem` | `204` |
+| `GET /hello` | `HelloFn` | none | `200` |
+
+An entry looks like:
+
+```json
+{
+  "id": "01JF3Q8Z5X0000000000000000",
+  "title": "Late study session",
+  "mood": "tired",
+  "answers": { "What made you smile today?": "The library lights" },
+  "createdAt": "2026-12-16T04:30:00.000Z",
+  "updatedAt": "2026-12-16T04:30:00.000Z"
+}
+```
+
+> **No sign-in yet.** Until Day 4 adds Cognito, every request acts as one user (`dev`), and anyone with the URL can call the API. Don't put real diary entries in yet.
 
 ## One-time setup
 
@@ -47,13 +74,52 @@ npx cdk deploy --profile lane     # deploy; prints ApiUrl at the end
 npx cdk destroy --profile lane    # tear the stack down
 ```
 
-Check the deploy worked (on Windows PowerShell use `curl.exe`):
+## Try the API from PowerShell
+
+Set the URL once (from the `ApiUrl` output), then call each route:
+
+```powershell
+$api = "https://xxxx.execute-api.us-east-2.amazonaws.com"
+
+# Create
+$e = Invoke-RestMethod -Method Post "$api/entries" -ContentType "application/json" `
+  -Body '{"title":"First entry","mood":"excited","answers":{"What did you notice?":"It works"}}'
+$e
+
+# List (newest first)
+Invoke-RestMethod "$api/entries"
+
+# Get one
+Invoke-RestMethod "$api/entries/$($e.id)"
+
+# Edit
+Invoke-RestMethod -Method Put "$api/entries/$($e.id)" -ContentType "application/json" -Body '{"mood":"calm"}'
+
+# Delete, then confirm it's gone (expect a 404 error)
+Invoke-RestMethod -Method Delete "$api/entries/$($e.id)"
+Invoke-RestMethod "$api/entries/$($e.id)"
+```
+
+`curl.exe "$api/hello"` still works for the Day 1 check.
+
+## Logs and debugging
+
+Each function logs to its own CloudWatch log group, kept for 7 days. To follow one live:
+
+```powershell
+aws logs tail /aws/lambda/<function-name> --follow --profile lane
+```
+
+Function names are in the Lambda console, or `aws lambda list-functions --profile lane --query "Functions[].FunctionName"`. Unexpected errors are logged in full but return only `{"error":"Internal server error"}` to the caller.
+
+## Backend tests
 
 ```bash
-curl <ApiUrl>/hello
-# {"message":"Hello from Lane","requestId":"...","time":"..."}
+cd backend
+npm test          # unit tests with a mocked DynamoDB client
+npm run typecheck
 ```
 
 ## Cost guardrails
 
-Lambda and API Gateway at this scale sit inside the free tier. Before your first deploy, set a $1 zero-spend budget (credits excluded) and a $5 monthly budget in AWS Billing. Log groups keep 7 days of logs and are deleted with the stack.
+Lambda, API Gateway and a provisioned DynamoDB table at this scale sit inside the free tier. Before your first deploy, set a $1 zero-spend budget (credits excluded) and a $5 monthly budget in AWS Billing. Log groups keep 7 days of logs and are deleted with the stack. The entries table is **kept** when you run `cdk destroy`, so your data survives; a fresh deploy then creates a new, empty table, and you delete the old one by hand in the DynamoDB console if you no longer need it.
