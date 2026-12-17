@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Image as ImageIcon } from 'lucide-react';
 import svgPaths from "../../imports/WriteCaption/svg-5zb1nmlhe8";
+import { useCreateEntry } from '../api/entries';
 
 const prompts = [
   "What made you smile today?",
@@ -23,10 +24,13 @@ export default function CreatePostPage() {
     return shuffled.slice(0, 3);
   });
 
+  const createEntry = useCreateEntry();
+
   const handleSubmit = () => {
-    // In a real app, this would save to a database
-    console.log({ title, mood, answers });
-    navigate('/');
+    createEntry.mutate(
+      { title, mood, answers },
+      { onSuccess: () => navigate('/') },
+    );
   };
 
   return (
@@ -81,7 +85,7 @@ export default function CreatePostPage() {
                 onChange={(e) => setMood(e.target.value)}
                 placeholder="Emoji or mood..."
                 className="w-full bg-transparent border-none outline-none text-lg text-center text-4xl"
-                maxLength={2}
+                maxLength={8}
               />
             </div>
           </div>
@@ -125,12 +129,18 @@ export default function CreatePostPage() {
         <div className="flex justify-center pt-4">
           <button
             onClick={handleSubmit}
-            disabled={!title || !mood}
+            disabled={!title.trim() || !mood.trim() || createEntry.isPending}
             className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-full px-16 py-4 text-lg font-medium hover:bg-[#2a2a2a] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            Save Entry
+            {createEntry.isPending ? 'Saving…' : 'Save Entry'}
           </button>
         </div>
+
+        {createEntry.isError && (
+          <p className="text-center text-sm text-red-400" role="alert">
+            Couldn't save: {createEntry.error.message}
+          </p>
+        )}
 
         <p className="text-center text-sm text-white/40 mt-4">
           {new Date().toLocaleDateString('en-US', {

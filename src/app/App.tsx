@@ -1,5 +1,7 @@
 import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router';
 import { useState } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './api/entries';
 import { Home, User, PlusCircle, Menu } from 'lucide-react';
 import HomePage from './components/HomePage';
 import ProfilePage from './components/ProfilePage';
@@ -112,8 +114,12 @@ function AppContent() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AppContent />
-    </BrowserRouter>
+    // The query cache lives above the routes, so loaded entries survive
+    // navigating between Home and an entry.
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <AppContent />
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }
