@@ -1,67 +1,77 @@
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
-
-const mockEntries = [
-  {
-    id: 1,
-    orientation: 'portrait',
-    placeholder: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
-  },
-  {
-    id: 2,
-    orientation: 'landscape',
-    placeholder: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)'
-  },
-  {
-    id: 3,
-    orientation: 'portrait',
-    placeholder: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)'
-  },
-  {
-    id: 4,
-    orientation: 'landscape',
-    placeholder: 'linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)'
-  },
-  {
-    id: 5,
-    orientation: 'portrait',
-    placeholder: 'linear-gradient(135deg, #fa709a 0%, #fee140 100%)'
-  },
-  {
-    id: 6,
-    orientation: 'portrait',
-    placeholder: 'linear-gradient(135deg, #30cfd0 0%, #330867 100%)'
-  },
-  {
-    id: 7,
-    orientation: 'landscape',
-    placeholder: 'linear-gradient(135deg, #a8edea 0%, #fed6e3 100%)'
-  },
-  {
-    id: 8,
-    orientation: 'portrait',
-    placeholder: 'linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%)'
-  }
-];
+import { entryGradient, PREFETCH_DISTANCE, useEntries } from '../api/entries';
 
 export default function HomePage() {
   const navigate = useNavigate();
+  const { data, status, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useEntries();
+  const entries = data?.pages.flatMap((p) => p.entries) ?? [];
+
+  // Prefetch: watch the card PREFETCH_DISTANCE from the end. When it nears
+  // the screen, load the next page, so it has landed before you reach the end.
+  const triggerIndex = Math.max(0, entries.length - PREFETCH_DISTANCE);
+  const triggerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = triggerRef.current;
+    if (!el || !hasNextPage) return;
+    const observer = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting && !isFetchingNextPage) void fetchNextPage();
+      },
+      { rootMargin: '0px 0px 100% 0px' }, // one screen of extra lead time
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [triggerIndex, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  if (status === 'pending') {
+    return (
+      <div className="relative max-w-4xl mx-auto px-4 py-4 space-y-4" aria-busy="true">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="w-full aspect-square rounded-lg bg-white/5 animate-pulse" />
+        ))}
+      </div>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="text-center py-20 px-4">
+        <p className="text-white/60 mb-4">Couldn't load your entries. {error.message}</p>
+        <button
+          onClick={() => refetch()}
+          className="bg-[#4a6fa5] text-white px-6 py-3 rounded-full hover:bg-[#3d5a80] transition-colors"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="relative max-w-4xl mx-auto px-4 py-4">
-      {/* Film reel - just photos */}
+      {/* Film reel */}
       <div className="space-y-4">
-        {mockEntries.map((entry) => (
+        {entries.map((entry, i) => (
           <div
             key={entry.id}
+            ref={i === triggerIndex ? triggerRef : undefined}
             onClick={() => navigate(`/post/${entry.id}`)}
-            className="w-full aspect-square rounded-lg cursor-pointer transform transition-all duration-300 hover:scale-[1.02]"
-            style={{ background: entry.placeholder }}
-          />
+            className="relative w-full aspect-square rounded-lg cursor-pointer overflow-hidden transform transition-all duration-300 hover:scale-[1.02]"
+            style={{ background: entryGradient(entry.id) }}
+          >
+            <div className="absolute inset-x-0 bottom-0 p-5 bg-gradient-to-t from-black/60 to-transparent">
+              <p className="text-3xl mb-1">{entry.mood}</p>
+              <p className="text-lg font-semibold truncate">{entry.title}</p>
+            </div>
+          </div>
         ))}
+
+        {/* Fixed-size placeholder while the next page loads, so nothing shifts */}
+        {isFetchingNextPage && <div className="w-full aspect-square rounded-lg bg-white/5 animate-pulse" />}
       </div>
 
-      {/* Empty State */}
-      {mockEntries.length === 0 && (
+      {entries.length === 0 && (
         <div className="text-center py-20">
           <p className="text-white/40 mb-4">No moments yet</p>
           <button

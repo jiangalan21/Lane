@@ -12,6 +12,8 @@ Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 | Entry Lambdas | One Node 22 function per route, each allowed exactly one table action |
 | `HelloFn` | The Day 1 test function |
 | `LaneApi` | API Gateway HTTP API, throttled to 10 requests/second |
+| `SiteBucket` + `SiteDistribution` | The built React app in a private S3 bucket, served over HTTPS by CloudFront (`SiteUrl` output). Unknown paths fall back to `index.html` so links like `/post/<id>` work |
+| `config.json` | Written next to `index.html` on every deploy with the live `ApiUrl`, so the app always calls the right API |
 
 ### Routes
 
@@ -65,14 +67,25 @@ An entry looks like:
 
 ## Everyday loop
 
-Run these from `infra/`:
+Build the website first (from the repo root), so the deploy uploads the latest app:
+
+```powershell
+npm.cmd install      # once, or after dependencies change
+npm.cmd run build    # writes dist/
+```
+
+Then run these from `infra/`:
 
 ```bash
 aws login --profile lane          # when your credentials expire
 npx cdk diff --profile lane       # see what would change
-npx cdk deploy --profile lane     # deploy; prints ApiUrl at the end
+npx cdk deploy --profile lane     # deploy; prints SiteUrl and ApiUrl at the end
 npx cdk destroy --profile lane    # tear the stack down
 ```
+
+## Run the app locally against the live API
+
+Copy `.env.example` to `.env.local`, set `VITE_API_URL` to your `ApiUrl`, then `npm.cmd run dev` and open http://localhost:5173. Production builds ignore `.env.local`.
 
 ## Try the API from PowerShell
 
