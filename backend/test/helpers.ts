@@ -8,9 +8,16 @@ export const event = (over: Partial<APIGatewayProxyEventV2> = {}): APIGatewayPro
     rawQueryString: '',
     headers: {},
     isBase64Encoded: false,
-    requestContext: { requestId: 'test' },
+    requestContext: { requestId: 'test', authorizer: { jwt: { claims: { sub: 'dev' } } } },
     ...over,
   }) as APIGatewayProxyEventV2;
+
+/** An event as if no token had been verified. */
+export const anonymous = (over: Partial<APIGatewayProxyEventV2> = {}) => {
+  const e = event(over);
+  (e.requestContext as { authorizer?: unknown }).authorizer = undefined;
+  return e;
+};
 
 export const call = async (
   handler: (e: APIGatewayProxyEventV2) => Promise<unknown>,

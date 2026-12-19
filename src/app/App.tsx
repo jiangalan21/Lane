@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './api/entries';
 import { Home, User, PlusCircle, Menu } from 'lucide-react';
@@ -7,6 +7,9 @@ import HomePage from './components/HomePage';
 import ProfilePage from './components/ProfilePage';
 import CreatePostPage from './components/CreatePostPage';
 import PostDetailPage from './components/PostDetailPage';
+import SignInPage from './components/SignInPage';
+import { signOut } from './auth/session';
+import { useSignedIn } from './auth/useAuth';
 
 function Navigation() {
   const navigate = useNavigate();
@@ -74,6 +77,17 @@ function Navigation() {
               >
                 New Entry
               </button>
+              <button
+                onClick={() => {
+                  setShowMenu(false);
+                  queryClient.clear(); // drop cached entries before anyone else signs in
+                  void signOut();
+                  navigate('/');
+                }}
+                className="w-full text-left px-4 py-3 rounded-lg text-white/60 hover:bg-white/10 transition-colors"
+              >
+                Sign out
+              </button>
             </nav>
           </div>
         </>
@@ -99,6 +113,12 @@ function Navigation() {
 }
 
 function AppContent() {
+  const signedIn = useSignedIn();
+  // Signed out (by you, or because a token expired): forget cached entries.
+  useEffect(() => {
+    if (!signedIn) queryClient.clear();
+  }, [signedIn]);
+  if (!signedIn) return <div className="min-h-screen bg-background text-foreground"><SignInPage /></div>;
   return (
     <div className="min-h-screen bg-background text-foreground pt-16">
       <Navigation />
