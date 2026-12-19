@@ -14,7 +14,7 @@ import { handler as list } from '../src/entries/list.js';
 import { handler as get } from '../src/entries/get.js';
 import { handler as update } from '../src/entries/update.js';
 import { handler as remove } from '../src/entries/delete.js';
-import { call, event } from './helpers.js';
+import { anonymous, call, event } from './helpers.js';
 
 const ddb = mockClient(DynamoDBDocumentClient);
 const ID = '01JF0000000000000000000000';
@@ -34,7 +34,6 @@ const conditionFailed = () =>
 beforeEach(() => {
   ddb.reset();
   process.env.TABLE_NAME = 'Entries';
-  process.env.DEV_USER_ID = 'dev';
 });
 
 describe('POST /entries', () => {
@@ -62,7 +61,7 @@ describe('POST /entries', () => {
   it('uses the JWT sub when present', async () => {
     ddb.on(PutCommand).resolves({});
     const e = event({ body: JSON.stringify({ title: 't', mood: 'm' }) });
-    (e.requestContext as any).authorizer = { jwt: { claims: { sub: 'abc' } } };
+    (e.requestContext as any).authorizer.jwt.claims.sub = 'abc';
     await call(create, e);
     expect(ddb.commandCalls(PutCommand)[0].args[0].input.Item?.PK).toBe('USER#abc');
   });
@@ -80,10 +79,17 @@ describe('POST /entries', () => {
     expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
   });
 
-  it('returns 401 when there is no user', async () => {
-    delete process.env.DEV_USER_ID;
-    const res = await call(create, event({ body: JSON.stringify({ title: 't', mood: 'm' }) }));
+  it('returns 401 when there is no verified user', async () => {
+    const res = await call(create, anonymous({ body: JSON.stringify({ title: 't', mood: 'm' }) }));
     expect(res.status).toBe(401);
+    expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
+  });
+
+  it('ignores DEV_USER_ID now that sign-in exists', async () => {
+    process.env.DEV_USER_ID = 'dev';
+    const res = await call(list, anonymous());
+    expect(res.status).toBe(401);
+    delete process.env.DEV_USER_ID;
   });
 
   it('hides unexpected errors behind a 500', async () => {

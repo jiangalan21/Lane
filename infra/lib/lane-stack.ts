@@ -5,6 +5,8 @@ import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
+import { HttpUserPoolAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as s3 from 'aws-cdk-lib/aws-s3';
@@ -54,11 +56,48 @@ export class LaneStack extends cdk.Stack {
 
     const hello = fn('HelloFn', 'hello.ts');
 
-    const entryEnv = {
-      TABLE_NAME: entries.tableName,
-      // Until sign-in (Day 4), every request acts as this one user.
-      DEV_USER_ID: 'dev',
-    };
+    // Who you are comes from the verified Cognito token, never the request.
+    const entryEnv = { TABLE_NAME: entries.tableName };
+
+    // Sign-in: a Cognito user pool. Self sign-up is off, so only accounts you
+    // create (admin-create-user) can sign in. Sign in with email.
+    const userPool = new cognito.UserPool(this, 'UserPool', {
+      userPoolName: 'lane-users',
+      selfSignUpEnabled: false,
+      signInAliases: { email: true },
+      autoVerify: { email: true },
+      standardAttributes: { email: { required: true, mutable: true } },
+      passwordPolicy: {
+        minLength: 10,
+        requireLowercase: true,
+        requireUppercase: true,
+        requireDigits: true,
+        requireSymbols: false,
+        tempPasswordValidity: cdk.Duration.days(7),
+      },
+      accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
+      featurePlan: cognito.FeaturePlan.ESSENTIALS,
+      // Accounts are user data: keep the pool if the stack is destroyed.
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+    });
+
+    // A public client (no secret: it runs in a browser). Access tokens last an
+    // hour; the refresh token keeps you signed in for 30 days.
+    const userPoolClient = userPool.addClient('WebClient', {
+      authFlows: { userPassword: true },
+      generateSecret: false,
+      preventUserExistenceErrors: true,
+      accessTokenValidity: cdk.Duration.hours(1),
+      idTokenValidity: cdk.Duration.hours(1),
+      refreshTokenValidity: cdk.Duration.days(30),
+      enableTokenRevocation: true,
+    });
+
+    // API Gateway checks every request's token signature, expiry and client
+    // before any Lambda runs. No valid token, no invocation: 401.
+    const authorizer = new HttpUserPoolAuthorizer('CognitoAuthorizer', userPool, {
+      userPoolClients: [userPoolClient],
+    });
 
     // One function per route, each allowed exactly one table action.
     const createEntry = fn('CreateEntryFn', 'entries/create.ts', entryEnv);
@@ -111,21 +150,28 @@ export class LaneStack extends cdk.Stack {
       },
     });
 
-    const route = (p: string, method: apigwv2.HttpMethod, handler: NodejsFunction) =>
+    const route = (
+      p: string,
+      method: apigwv2.HttpMethod,
+      handler: NodejsFunction,
+      { open = false }: { open?: boolean } = {},
+    ) =>
       api.addRoutes({
         path: p,
         methods: [method],
         integration: new HttpLambdaIntegration(`${handler.node.id}Integration`, handler),
+        authorizer: open ? undefined : authorizer,
       });
 
-    route('/hello', apigwv2.HttpMethod.GET, hello);
+    // /hello stays public as a health check; every entry route needs sign-in.
+    route('/hello', apigwv2.HttpMethod.GET, hello, { open: true });
     route('/entries', apigwv2.HttpMethod.POST, createEntry);
     route('/entries', apigwv2.HttpMethod.GET, listEntries);
     route('/entries/{id}', apigwv2.HttpMethod.GET, getEntry);
     route('/entries/{id}', apigwv2.HttpMethod.PUT, updateEntry);
     route('/entries/{id}', apigwv2.HttpMethod.DELETE, deleteEntry);
 
-    // Protect against runaway traffic on a public, not-yet-authenticated API.
+    // Cap traffic so a bug or an abusive client can't run up the bill.
     const stage = api.defaultStage?.node.defaultChild as apigwv2.CfnStage;
     stage.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
 
@@ -144,7 +190,12 @@ export class LaneStack extends cdk.Stack {
         sources: [
           s3deploy.Source.asset(siteDist, { exclude: ['*', '!index.html'] }),
           // The app reads the API URL from here, so one build fits any deploy.
-          s3deploy.Source.jsonData('config.json', { apiUrl: api.apiEndpoint }),
+          s3deploy.Source.jsonData('config.json', {
+            apiUrl: api.apiEndpoint,
+            region: this.region,
+            userPoolId: userPool.userPoolId,
+            userPoolClientId: userPoolClient.userPoolClientId,
+          }),
         ],
         cacheControl: [s3deploy.CacheControl.noCache()],
         prune: false,
@@ -160,5 +211,7 @@ export class LaneStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'SiteUrl', { value: siteUrl });
     new cdk.CfnOutput(this, 'ApiUrl', { value: api.apiEndpoint });
     new cdk.CfnOutput(this, 'EntriesTableName', { value: entries.tableName });
+    new cdk.CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
+    new cdk.CfnOutput(this, 'UserPoolClientId', { value: userPoolClient.userPoolClientId });
   }
 }
