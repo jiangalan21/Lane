@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mockClient } from 'aws-sdk-client-mock';
-import { DeleteObjectsCommand, NoSuchKey, PutObjectTaggingCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectsCommand, NoSuchKey, PutObjectTaggingCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
 import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { handler as upload } from '../src/uploads/create.js';
 import { handler as create } from '../src/entries/create.js';
@@ -103,6 +103,14 @@ describe('POST /entries with media', () => {
     const res = await call(create, event({ body: JSON.stringify(body) }));
     expect(res.status).toBe(400);
     expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
+  });
+
+  it('treats AccessDenied on a missing upload as a 400, not a 500', async () => {
+    s3.on(PutObjectTaggingCommand).rejects(
+      new S3ServiceException({ name: 'AccessDenied', $fault: 'client', message: 'denied', $metadata: {} }),
+    );
+    const body = { title: 't', mood: 'm', media: [{ id: PHOTO, contentType: 'image/png' }] };
+    expect((await call(create, event({ body: JSON.stringify(body) }))).status).toBe(400);
   });
 
   it.each([

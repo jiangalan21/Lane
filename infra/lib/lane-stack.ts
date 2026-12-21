@@ -159,6 +159,16 @@ export class LaneStack extends cdk.Stack {
       );
     allowMedia(createUpload, 's3:PutObject', 's3:PutObjectTagging'); // signs uploads (with the pending tag)
     allowMedia(createEntry, 's3:PutObjectTagging', 's3:GetObject'); // claims uploads, signs read links
+    // Without ListBucket, S3 hides whether a key exists and answers a missing
+    // upload with AccessDenied instead of NoSuchKey. Let it tell the difference,
+    // but only inside users/.
+    createEntry.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['s3:ListBucket'],
+        resources: [media.bucketArn],
+        conditions: { StringLike: { 's3:prefix': ['users/*'] } },
+      }),
+    );
     allowMedia(listEntries, 's3:GetObject');
     allowMedia(getEntry, 's3:GetObject');
     allowMedia(updateEntry, 's3:GetObject');

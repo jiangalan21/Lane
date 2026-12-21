@@ -140,7 +140,11 @@ export const claimMedia = async (userId: string, media: Media[]) => {
       ),
     );
   } catch (err) {
-    if (err instanceof S3ServiceException && err.name === 'NoSuchKey') {
+    // NoSuchKey: the file was never uploaded (or its pending copy expired).
+    // AccessDenied is how S3 reports the same thing if the role can't list
+    // the bucket; treat it alike rather than as a server error.
+    if (err instanceof S3ServiceException && (err.name === 'NoSuchKey' || err.name === 'AccessDenied')) {
+      if (err.name === 'AccessDenied') console.warn('AccessDenied claiming media; treating as missing', keys);
       throw new HttpError(400, 'A photo or video was not uploaded. Try adding it again.');
     }
     throw err;
