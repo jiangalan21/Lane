@@ -1,24 +1,37 @@
 /**
- * Where the API lives.
+ * Runtime settings: the API URL and the Cognito user pool.
  *
- * On CloudFront, the stack writes /config.json next to index.html with the
- * deployed API URL, so one build works for any deploy. In local dev
- * (`npm run dev`), set VITE_API_URL in a .env.local file instead; production
- * builds ignore it, so a leftover .env.local can't point the live site at
- * the wrong API.
+ * On CloudFront, the stack writes /config.json next to index.html on every
+ * deploy, so one build works for any stack. In local dev (`npm run dev`),
+ * set the VITE_* values in .env.local instead; production builds ignore
+ * them, so a leftover .env.local can't point the live site at the wrong
+ * backend.
  */
-let apiUrl: Promise<string> | undefined;
+export interface AppConfig {
+  apiUrl: string;
+  region: string;
+  userPoolId: string;
+  userPoolClientId: string;
+}
 
-export const getApiUrl = (): Promise<string> => {
-  apiUrl ??= (async () => {
-    const fromEnv = import.meta.env.DEV
-      ? (import.meta.env.VITE_API_URL as string | undefined)
-      : undefined;
-    if (fromEnv) return fromEnv.replace(/\/$/, '');
+let config: Promise<AppConfig> | undefined;
+
+export const getConfig = (): Promise<AppConfig> => {
+  config ??= (async () => {
+    const env = import.meta.env;
+    if (env.DEV && env.VITE_API_URL) {
+      return {
+        apiUrl: String(env.VITE_API_URL),
+        region: String(env.VITE_REGION ?? 'us-east-2'),
+        userPoolId: String(env.VITE_USER_POOL_ID ?? ''),
+        userPoolClientId: String(env.VITE_USER_POOL_CLIENT_ID ?? ''),
+      };
+    }
     const res = await fetch('/config.json', { cache: 'no-store' });
-    if (!res.ok) throw new Error('Missing API config: set VITE_API_URL in .env.local');
-    const { apiUrl: url } = (await res.json()) as { apiUrl: string };
-    return url.replace(/\/$/, '');
-  })();
-  return apiUrl;
+    if (!res.ok) throw new Error('Missing app config: set the VITE_* values in .env.local');
+    return (await res.json()) as AppConfig;
+  })().then((c) => ({ ...c, apiUrl: c.apiUrl.replace(/\/$/, '') }));
+  return config;
 };
+
+export const getApiUrl = async (): Promise<string> => (await getConfig()).apiUrl;

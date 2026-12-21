@@ -6,14 +6,12 @@ type EventWithJwt = APIGatewayProxyEventV2 & {
 };
 
 /**
- * Who is calling. After Day 4 this is the Cognito user id (`sub`) from the
- * verified JWT. Until sign-in exists, every request is the single dev user
- * named by DEV_USER_ID. The user id never comes from the request body.
+ * Who is calling: the Cognito user id (`sub`) from the JWT that API Gateway
+ * already verified. It never comes from the request body or query, so one
+ * user can't read or write another's entries.
  */
 export const getUserId = (event: APIGatewayProxyEventV2): string => {
   const sub = (event as EventWithJwt).requestContext.authorizer?.jwt?.claims?.sub;
   if (typeof sub === 'string' && sub) return sub;
-  const devUser = process.env.DEV_USER_ID;
-  if (devUser) return devUser;
   throw new HttpError(401, 'Unauthorized');
 };

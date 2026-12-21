@@ -11,6 +11,8 @@ Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 | `EntriesTable` | DynamoDB table, `PK = USER#<userId>`, `SK = ENTRY#<ulid>`, provisioned at 5 read / 5 write units (always free). Kept if the stack is destroyed |
 | Entry Lambdas | One Node 22 function per route, each allowed exactly one table action |
 | `HelloFn` | The Day 1 test function |
+| `UserPool` + `WebClient` | Cognito sign-in by email. Self sign-up is off, so only accounts you create can sign in. Kept if the stack is destroyed |
+| `CognitoAuthorizer` | JWT authorizer on every `/entries` route: API Gateway rejects a missing, expired or forged token with `401` before any Lambda runs |
 | `LaneApi` | API Gateway HTTP API, throttled to 10 requests/second |
 | `SiteBucket` + `SiteDistribution` | The built React app in a private S3 bucket, served over HTTPS by CloudFront (`SiteUrl` output). Unknown paths fall back to `index.html` so links like `/post/<id>` work |
 | `config.json` | Written next to `index.html` on every deploy with the live `ApiUrl`, so the app always calls the right API |
@@ -39,7 +41,20 @@ An entry looks like:
 }
 ```
 
-> **No sign-in yet.** Until Day 4 adds Cognito, every request acts as one user (`dev`), and anyone with the URL can call the API. Don't put real diary entries in yet.
+Each Lambda reads your user id from the verified token's `sub` claim, never from the request, so entries are partitioned per user (`PK = USER#<sub>`). `GET /hello` stays public as a health check.
+
+## Accounts
+
+Self sign-up is off. Create an account (Cognito emails a temporary password, valid 7 days):
+
+```powershell
+aws cognito-idp admin-create-user --profile lane `
+  --user-pool-id <UserPoolId> `
+  --username you@example.com `
+  --user-attributes Name=email,Value=you@example.com Name=email_verified,Value=true
+```
+
+Sign in on the site with that email and temporary password, then choose a permanent one (10+ characters, upper and lower case, a number). Sessions last 30 days; **Sign out** is in the menu.
 
 ## One-time setup
 
@@ -85,32 +100,38 @@ npx cdk destroy --profile lane    # tear the stack down
 
 ## Run the app locally against the live API
 
-Copy `.env.example` to `.env.local`, set `VITE_API_URL` to your `ApiUrl`, then `npm.cmd run dev` and open http://localhost:5173. Production builds ignore `.env.local`.
+Copy `.env.example` to `.env.local`, fill in `VITE_API_URL`, `VITE_USER_POOL_ID` and `VITE_USER_POOL_CLIENT_ID` from the stack outputs, then `npm.cmd run dev` and open http://localhost:5173. Production builds ignore `.env.local`.
 
 ## Try the API from PowerShell
 
-Set the URL once (from the `ApiUrl` output), then call each route:
+Every `/entries` route needs a token. Get one for your account (from the `UserPoolClientId` output), then call each route:
 
 ```powershell
 $api = "https://xxxx.execute-api.us-east-2.amazonaws.com"
+$auth = aws cognito-idp initiate-auth --profile lane --auth-flow USER_PASSWORD_AUTH `
+  --client-id <UserPoolClientId> --auth-parameters USERNAME=you@example.com,PASSWORD=<your password> | ConvertFrom-Json
+$h = @{ Authorization = "Bearer $($auth.AuthenticationResult.AccessToken)" }
+
+# Without a token: expect 401
+Invoke-RestMethod "$api/entries"
 
 # Create
-$e = Invoke-RestMethod -Method Post "$api/entries" -ContentType "application/json" `
+$e = Invoke-RestMethod -Headers $h -Method Post "$api/entries" -ContentType "application/json" `
   -Body '{"title":"First entry","mood":"excited","answers":{"What did you notice?":"It works"}}'
 $e
 
 # List (newest first)
-Invoke-RestMethod "$api/entries"
+Invoke-RestMethod -Headers $h "$api/entries"
 
 # Get one
-Invoke-RestMethod "$api/entries/$($e.id)"
+Invoke-RestMethod -Headers $h "$api/entries/$($e.id)"
 
 # Edit
-Invoke-RestMethod -Method Put "$api/entries/$($e.id)" -ContentType "application/json" -Body '{"mood":"calm"}'
+Invoke-RestMethod -Headers $h -Method Put "$api/entries/$($e.id)" -ContentType "application/json" -Body '{"mood":"calm"}'
 
 # Delete, then confirm it's gone (expect a 404 error)
-Invoke-RestMethod -Method Delete "$api/entries/$($e.id)"
-Invoke-RestMethod "$api/entries/$($e.id)"
+Invoke-RestMethod -Headers $h -Method Delete "$api/entries/$($e.id)"
+Invoke-RestMethod -Headers $h "$api/entries/$($e.id)"
 ```
 
 `curl.exe "$api/hello"` still works for the Day 1 check.
