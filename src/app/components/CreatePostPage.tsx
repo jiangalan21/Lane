@@ -1,8 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, Image as ImageIcon } from 'lucide-react';
+import { ArrowLeft, Image as ImageIcon, X } from 'lucide-react';
 import svgPaths from "../../imports/WriteCaption/svg-5zb1nmlhe8";
 import { useCreateEntry } from '../api/entries';
+import { CONTENT_TYPES, MAX_MEDIA, checkFile, contentTypeOf, uploadMedia, type MediaInput } from '../api/media';
+
+interface Picked {
+  key: string;
+  file: File;
+  preview: string;
+  isVideo: boolean;
+}
 
 const prompts = [
   "What made you smile today?",
@@ -25,13 +33,77 @@ export default function CreatePostPage() {
   });
 
   const createEntry = useCreateEntry();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState<Picked[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [upload, setUpload] = useState<{ index: number; progress: number } | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  // Files already sent to S3, so a retry after a failed save doesn't re-upload.
+  const uploaded = useRef(new Map<string, MediaInput>());
 
-  const handleSubmit = () => {
-    createEntry.mutate(
-      { title, mood, answers },
-      { onSuccess: () => navigate('/') },
-    );
+  // Free the preview URLs when files are removed or the page closes.
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
+  useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
+
+  const addFiles = (files: FileList | null) => {
+    if (!files) return;
+    const room = MAX_MEDIA - picked.length;
+    const errors: string[] = [];
+    const next: Picked[] = [];
+    for (const file of Array.from(files)) {
+      const problem = checkFile(file);
+      if (problem) errors.push(problem);
+      else if (next.length >= room) errors.push(`You can add up to ${MAX_MEDIA} photos or videos`);
+      else
+        next.push({
+          key: `${file.name}-${file.size}-${file.lastModified}`,
+          file,
+          preview: URL.createObjectURL(file),
+          isVideo: CONTENT_TYPES[contentTypeOf(file)] === 'video',
+        });
+    }
+    setPicked([...picked, ...next]);
+    setFileError(errors[0] ?? null);
   };
+
+  const removeFile = (key: string) => {
+    const p = picked.find((x) => x.key === key);
+    if (p) URL.revokeObjectURL(p.preview);
+    uploaded.current.delete(key);
+    setPicked(picked.filter((x) => x.key !== key));
+  };
+
+  const handleSubmit = async () => {
+    setUploadError(null);
+    const media: MediaInput[] = [];
+    try {
+      // One at a time, so a phone on a weak connection isn't splitting its
+      // bandwidth across several big files.
+      for (const [index, p] of picked.entries()) {
+        let done = uploaded.current.get(p.key);
+        if (!done) {
+          setUpload({ index, progress: 0 });
+          done = await uploadMedia(p.file, (progress) => setUpload({ index, progress }));
+          uploaded.current.set(p.key, done);
+        }
+        media.push(done);
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Upload failed');
+      return;
+    } finally {
+      setUpload(null);
+    }
+    createEntry.mutate({ title, mood, answers, media }, { onSuccess: () => navigate('/') });
+  };
+
+  const busy = upload !== null || createEntry.isPending;
+  const buttonLabel = upload
+    ? `Uploading ${upload.index + 1} of ${picked.length}… ${Math.round(upload.progress * 100)}%`
+    : createEntry.isPending
+      ? 'Saving…'
+      : 'Save Entry';
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
@@ -91,15 +163,71 @@ export default function CreatePostPage() {
           </div>
         </div>
 
-        {/* Optional Image Upload */}
+        {/* Optional photos and videos */}
         <div className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-lg p-6">
           <div className="flex items-center gap-3 mb-3">
             <ImageIcon className="w-5 h-5 text-white/40" />
-            <span className="text-white/60">Add a photo (optional)</span>
+            <span className="text-white/60">Add photos or a video (optional, up to {MAX_MEDIA})</span>
           </div>
-          <button className="w-full border-2 border-dashed border-white/20 rounded-lg py-8 text-white/40 hover:border-white/40 hover:text-white/60 transition-colors">
-            Click to upload or drag and drop
-          </button>
+
+          {picked.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
+              {picked.map((p, i) => (
+                <div key={p.key} className="relative aspect-square rounded-lg overflow-hidden bg-black">
+                  {p.isVideo ? (
+                    <video src={p.preview} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                  ) : (
+                    <img src={p.preview} alt={p.file.name} className="w-full h-full object-cover" />
+                  )}
+                  {upload?.index === i && (
+                    <div className="absolute inset-x-0 bottom-0 h-1.5 bg-black/50">
+                      <div className="h-full bg-[#4a6fa5]" style={{ width: `${upload.progress * 100}%` }} />
+                    </div>
+                  )}
+                  {!busy && (
+                    <button
+                      type="button"
+                      onClick={() => removeFile(p.key)}
+                      className="absolute top-1.5 right-1.5 bg-black/60 rounded-full p-1 hover:bg-black/80"
+                      aria-label={`Remove ${p.file.name}`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {picked.length < MAX_MEDIA && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileInput.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                addFiles(e.dataTransfer.files);
+              }}
+              className="w-full border-2 border-dashed border-white/20 rounded-lg py-8 text-white/40 hover:border-white/40 hover:text-white/60 transition-colors disabled:opacity-40"
+            >
+              Tap to take or choose a photo or video, or drag one here
+            </button>
+          )}
+          {/* On a phone this offers the camera or your library. */}
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*,video/*"
+            multiple
+            hidden
+            data-testid="media-input"
+            onChange={(e) => {
+              addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          {fileError && <p className="mt-3 text-sm text-red-400" role="alert">{fileError}</p>}
         </div>
 
         {/* Reflection Prompts - matches Figma design */}
@@ -128,14 +256,19 @@ export default function CreatePostPage() {
         {/* Submit Button - matches Figma design */}
         <div className="flex justify-center pt-4">
           <button
-            onClick={handleSubmit}
-            disabled={!title.trim() || !mood.trim() || createEntry.isPending}
+            onClick={() => void handleSubmit()}
+            disabled={!title.trim() || !mood.trim() || busy}
             className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-full px-16 py-4 text-lg font-medium hover:bg-[#2a2a2a] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {createEntry.isPending ? 'Saving…' : 'Save Entry'}
+            {buttonLabel}
           </button>
         </div>
 
+        {uploadError && (
+          <p className="text-center text-sm text-red-400" role="alert">
+            Couldn't upload: {uploadError}
+          </p>
+        )}
         {createEntry.isError && (
           <p className="text-center text-sm text-red-400" role="alert">
             Couldn't save: {createEntry.error.message}

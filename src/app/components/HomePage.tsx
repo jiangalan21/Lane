@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { entryGradient, PREFETCH_DISTANCE, useEntries } from '../api/entries';
+import { Images, Play } from 'lucide-react';
+import { entryGradient, PREFETCH_DISTANCE, useEntries, usePrefetchEntry } from '../api/entries';
 
 export default function HomePage() {
   const navigate = useNavigate();
   const { data, status, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useEntries();
   const entries = data?.pages.flatMap((p) => p.entries) ?? [];
+  const prefetchEntry = usePrefetchEntry();
 
   // Prefetch: watch the card PREFETCH_DISTANCE from the end. When it nears
   // the screen, load the next page, so it has landed before you reach the end.
@@ -57,9 +59,37 @@ export default function HomePage() {
             key={entry.id}
             ref={i === triggerIndex ? triggerRef : undefined}
             onClick={() => navigate(`/post/${entry.id}`)}
+            // Start loading the full entry as soon as you reach for it.
+            onPointerEnter={() => void prefetchEntry(entry.id)}
+            onTouchStart={() => void prefetchEntry(entry.id)}
             className="relative w-full aspect-square rounded-lg cursor-pointer overflow-hidden transform transition-all duration-300 hover:scale-[1.02]"
             style={{ background: entryGradient(entry.id) }}
           >
+            {entry.cover?.thumbUrl && (
+              // The card is a fixed square, so the photo arriving never shifts the feed.
+              <img
+                src={entry.cover.thumbUrl}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
+            {(entry.cover?.type === 'video' || entry.mediaCount > 1) && (
+              <div className="absolute top-3 right-3 flex gap-2">
+                {entry.cover?.type === 'video' && (
+                  <span className="bg-black/50 rounded-full p-2" aria-label="Video">
+                    <Play className="w-4 h-4 fill-current" />
+                  </span>
+                )}
+                {entry.mediaCount > 1 && (
+                  <span className="bg-black/50 rounded-full px-3 py-1.5 text-sm flex items-center gap-1.5">
+                    <Images className="w-4 h-4" />
+                    {entry.mediaCount}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="absolute inset-x-0 bottom-0 p-5 bg-gradient-to-t from-black/60 to-transparent">
               <p className="text-3xl mb-1">{entry.mood}</p>
               <p className="text-lg font-semibold truncate">{entry.title}</p>

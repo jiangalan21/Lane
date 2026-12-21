@@ -15,18 +15,23 @@ Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 | `CognitoAuthorizer` | JWT authorizer on every `/entries` route: API Gateway rejects a missing, expired or forged token with `401` before any Lambda runs |
 | `LaneApi` | API Gateway HTTP API, throttled to 10 requests/second |
 | `SiteBucket` + `SiteDistribution` | The built React app in a private S3 bucket, served over HTTPS by CloudFront (`SiteUrl` output). Unknown paths fall back to `index.html` so links like `/post/<id>` work |
+| `MediaBucket` | Private S3 bucket for photos and videos, under `users/<sub>/<mediaId>/`. Versioned (deleted files are kept 30 days), unsaved uploads deleted after a day. Kept if the stack is destroyed |
+| `CreateUploadFn` | Hands out presigned POST forms so the browser uploads straight to S3 |
 | `config.json` | Written next to `index.html` on every deploy with the live `ApiUrl`, so the app always calls the right API |
 
 ### Routes
 
-| Route | Lambda | Table permission | Success |
+| Route | Lambda | Permissions | Success |
 | --- | --- | --- | --- |
-| `POST /entries` | `CreateEntryFn` | `PutItem` | `201` + the entry |
-| `GET /entries?limit=&cursor=` | `ListEntriesFn` | `Query` | `200` + `{ entries, nextCursor }`, newest first |
-| `GET /entries/{id}` | `GetEntryFn` | `GetItem` | `200` + the entry |
-| `PUT /entries/{id}` | `UpdateEntryFn` | `UpdateItem` | `200` + the updated entry (send any of `title`, `mood`, `answers`) |
-| `DELETE /entries/{id}` | `DeleteEntryFn` | `DeleteItem` | `204` |
+| `POST /uploads` | `CreateUploadFn` | S3 `PutObject`, `PutObjectTagging` | `201` + `{ id, type, original, thumb }` presigned forms |
+| `POST /entries` | `CreateEntryFn` | `PutItem`, S3 `PutObjectTagging`, `GetObject` | `201` + the entry |
+| `GET /entries?limit=&cursor=` | `ListEntriesFn` | `Query`, S3 `GetObject` | `200` + `{ entries, nextCursor }`: light summaries (no answers) with a cover thumbnail link, newest first |
+| `GET /entries/{id}` | `GetEntryFn` | `GetItem`, S3 `GetObject` | `200` + the full entry with a read link per file |
+| `PUT /entries/{id}` | `UpdateEntryFn` | `UpdateItem`, S3 `GetObject` | `200` + the updated entry (send any of `title`, `mood`, `answers`; media can't be changed yet) |
+| `DELETE /entries/{id}` | `DeleteEntryFn` | `DeleteItem`, S3 `DeleteObject` | `204`, and the entry's files are deleted |
 | `GET /hello` | `HelloFn` | none | `200` |
+
+S3 permissions only cover the `users/*` folder.
 
 An entry looks like:
 
@@ -36,12 +41,30 @@ An entry looks like:
   "title": "Late study session",
   "mood": "tired",
   "answers": { "What made you smile today?": "The library lights" },
+  "media": [
+    {
+      "id": "01JF3Q8Y000000000000000000",
+      "type": "image",
+      "contentType": "image/jpeg",
+      "hasThumb": true,
+      "url": "https://<bucket>.s3.us-east-2.amazonaws.com/users/<sub>/01JF.../original?X-Amz-Signature=...",
+      "thumbUrl": "https://<bucket>.s3.us-east-2.amazonaws.com/users/<sub>/01JF.../thumb.jpg?X-Amz-Signature=..."
+    }
+  ],
   "createdAt": "2026-12-16T04:30:00.000Z",
   "updatedAt": "2026-12-16T04:30:00.000Z"
 }
 ```
 
 Each Lambda reads your user id from the verified token's `sub` claim, never from the request, so entries are partitioned per user (`PK = USER#<sub>`). `GET /hello` stays public as a health check.
+
+### How a photo gets saved
+
+1. The app makes a small JPEG thumbnail in the browser (a frame from about a second in, for video).
+2. `POST /uploads { contentType, size }` returns two presigned POST forms, for the file and the thumbnail. The key is built from your token's `sub`, so you can only upload into your own folder. The signed policy caps the size (photos 15 MB, videos 100 MB, thumbnails 512 KB), and S3 itself refuses anything bigger.
+3. The browser posts each file **straight to S3**. The bytes never touch Lambda or API Gateway.
+4. Uploads arrive tagged `state=pending`. `POST /entries` with `media: [{ id, contentType, hasThumb }]` clears the tag (which also proves the file exists) and saves the entry. If you never save, the lifecycle rule deletes the pending files after a day.
+5. Reading returns signed `GET` links that last at least an hour. They're signed on the hour, so the same file keeps the same link for an hour and the browser cache keeps working.
 
 ## Accounts
 
@@ -156,4 +179,4 @@ npm run typecheck
 
 ## Cost guardrails
 
-Lambda, API Gateway and a provisioned DynamoDB table at this scale sit inside the free tier. Before your first deploy, set a $1 zero-spend budget (credits excluded) and a $5 monthly budget in AWS Billing. Log groups keep 7 days of logs and are deleted with the stack. The entries table is **kept** when you run `cdk destroy`, so your data survives; a fresh deploy then creates a new, empty table, and you delete the old one by hand in the DynamoDB console if you no longer need it.
+Lambda, API Gateway and a provisioned DynamoDB table at this scale sit inside the free tier. Before your first deploy, set a $1 zero-spend budget (credits excluded) and a $5 monthly budget in AWS Billing. Log groups keep 7 days of logs and are deleted with the stack. S3 storage is about $0.023 per GB-month (5 GB free for the first year on older accounts); a few hundred phone photos is well under $0.10/month. The entries table, user pool and media bucket are **kept** when you run `cdk destroy`, so your data survives; a fresh deploy then creates a new, empty table, and you delete the old one by hand in the DynamoDB console if you no longer need it.

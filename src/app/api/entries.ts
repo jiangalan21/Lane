@@ -7,12 +7,36 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query';
 import { api, ApiError } from './client';
+import type { MediaInput, MediaType } from './media';
 
+export interface MediaView {
+  id: string;
+  type: MediaType;
+  contentType: string;
+  hasThumb: boolean;
+  /** Signed read links, valid for at least an hour. */
+  url: string;
+  thumbUrl: string | null;
+}
+
+/** A card in the feed (GET /entries). */
+export interface EntrySummary {
+  id: string;
+  title: string;
+  mood: string;
+  createdAt: string;
+  updatedAt: string;
+  mediaCount: number;
+  cover: { type: MediaType; thumbUrl: string | null } | null;
+}
+
+/** A full entry (GET /entries/{id}). */
 export interface Entry {
   id: string;
   title: string;
   mood: string;
   answers: Record<string, string>;
+  media: MediaView[];
   createdAt: string;
   updatedAt: string;
 }
@@ -21,10 +45,11 @@ export interface EntryInput {
   title: string;
   mood: string;
   answers: Record<string, string>;
+  media: MediaInput[];
 }
 
 interface EntryPage {
-  entries: Entry[];
+  entries: EntrySummary[];
   nextCursor: string | null;
 }
 
@@ -67,17 +92,37 @@ const findCached = (qc: QueryClient, id: string) =>
     ?.pages.flatMap((p) => p.entries)
     .find((e) => e.id === id);
 
+/** The same card shape the feed uses, built from a full entry. */
+export const toSummary = (e: Entry): EntrySummary => {
+  const first = e.media[0];
+  return {
+    id: e.id,
+    title: e.title,
+    mood: e.mood,
+    createdAt: e.createdAt,
+    updatedAt: e.updatedAt,
+    mediaCount: e.media.length,
+    cover: first ? { type: first.type, thumbUrl: first.thumbUrl ?? (first.type === 'image' ? first.url : null) } : null,
+  };
+};
+
+const fetchEntry = (id: string) => api<Entry>(`/entries/${encodeURIComponent(id)}`);
+
 /**
- * One entry. Opening an entry from Home renders straight from the cached
- * list with no request; only a deep link or refresh hits GET /entries/{id}.
+ * One full entry. The feed only holds summaries now, so opening an entry
+ * shows its cached title and mood at once (`summary`) while the answers and
+ * photos load. Cards prefetch on hover or touch, so usually they're ready.
  */
 export function useEntry(id: string) {
   const qc = useQueryClient();
-  return useQuery({
-    queryKey: keys.detail(id),
-    queryFn: () => api<Entry>(`/entries/${encodeURIComponent(id)}`),
-    initialData: () => findCached(qc, id),
-  });
+  const query = useQuery({ queryKey: keys.detail(id), queryFn: () => fetchEntry(id) });
+  return { ...query, summary: findCached(qc, id) };
+}
+
+/** Starts loading an entry before it's opened. */
+export function usePrefetchEntry() {
+  const qc = useQueryClient();
+  return (id: string) => qc.prefetchQuery({ queryKey: keys.detail(id), queryFn: () => fetchEntry(id) });
 }
 
 export function useCreateEntry() {
@@ -91,7 +136,7 @@ export function useCreateEntry() {
         data
           ? {
               ...data,
-              pages: data.pages.map((p, i) => (i === 0 ? { ...p, entries: [entry, ...p.entries] } : p)),
+              pages: data.pages.map((p, i) => (i === 0 ? { ...p, entries: [toSummary(entry), ...p.entries] } : p)),
             }
           : data,
       );
@@ -131,7 +176,7 @@ export function usePrefetchNearEnd(id: string) {
   };
 }
 
-/** A stable placeholder gradient per entry until photos arrive (Day 5). */
+/** A stable gradient per entry, for entries without photos. */
 export function entryGradient(id: string): string {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
