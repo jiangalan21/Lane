@@ -1,24 +1,42 @@
 import { HttpError } from './http.js';
+import { parseMedia, toMediaView, type Media, type MediaType, type MediaView } from './media.js';
 
-/** What a client sends when creating or editing an entry. */
+/** What a client sends when creating an entry. */
 export interface EntryInput {
   title: string;
   mood: string;
   answers: Record<string, string>;
+  media: Media[];
 }
 
-/** What the API returns. */
-export interface Entry extends EntryInput {
+/** How an entry is stored in DynamoDB. Entries from before Day 5 have no media. */
+export interface EntryItem extends Omit<EntryInput, 'media'> {
+  PK: string;
+  SK: string;
   id: string;
+  media?: Media[];
   createdAt: string;
   updatedAt: string;
 }
 
-/** How an entry is stored in DynamoDB. */
-export interface EntryItem extends Entry {
-  PK: string;
-  SK: string;
+/** GET /entries/{id}: everything, with read links for each photo or video. */
+export interface Entry extends Omit<EntryItem, 'PK' | 'SK' | 'media'> {
+  media: MediaView[];
 }
+
+/** GET /entries: just enough to draw a card in the feed. */
+export interface EntrySummary {
+  id: string;
+  title: string;
+  mood: string;
+  createdAt: string;
+  updatedAt: string;
+  mediaCount: number;
+  cover: { type: MediaType; thumbUrl: string | null } | null;
+}
+
+/** The attributes the feed needs, so the list query skips answers. */
+export const SUMMARY_ATTRIBUTES = ['PK', 'SK', 'id', 'title', 'mood', 'createdAt', 'updatedAt', 'media'];
 
 export const LIMITS = {
   title: 200,
@@ -31,7 +49,31 @@ export const LIMITS = {
 export const userPk = (userId: string) => `USER#${userId}`;
 export const entrySk = (id: string) => `ENTRY#${id}`;
 
-export const toEntry = ({ PK: _pk, SK: _sk, ...entry }: EntryItem): Entry => entry;
+export const toEntry = async (userId: string, item: EntryItem): Promise<Entry> => {
+  const { PK: _pk, SK: _sk, media = [], ...rest } = item;
+  return { ...rest, media: await Promise.all(media.map((m) => toMediaView(userId, m))) };
+};
+
+export const toSummary = async (userId: string, item: EntryItem): Promise<EntrySummary> => {
+  const media = item.media ?? [];
+  const first = media[0];
+  // The card shows the first photo's thumbnail. An image without one (for
+  // example a HEIC the browser couldn't shrink) falls back to the original.
+  let cover: EntrySummary['cover'] = null;
+  if (first) {
+    const view = await toMediaView(userId, first);
+    cover = { type: first.type, thumbUrl: view.thumbUrl ?? (first.type === 'image' ? view.url : null) };
+  }
+  return {
+    id: item.id,
+    title: item.title,
+    mood: item.mood,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    mediaCount: media.length,
+    cover,
+  };
+};
 
 const checkString = (value: unknown, field: string, max: number): string => {
   if (typeof value !== 'string' || !value.trim()) {
@@ -76,13 +118,15 @@ export const parseEntryInput = (body: unknown): EntryInput => {
     title: checkString(b.title, 'title', LIMITS.title),
     mood: checkString(b.mood, 'mood', LIMITS.mood),
     answers: checkAnswers(b.answers),
+    media: parseMedia(b.media),
   };
 };
 
 /** Validates an edit: any subset of the fields, but at least one. */
-export const parseEntryPatch = (body: unknown): Partial<EntryInput> => {
+export const parseEntryPatch = (body: unknown): Partial<Omit<EntryInput, 'media'>> => {
   const b = asObject(body);
-  const patch: Partial<EntryInput> = {};
+  if (b.media !== undefined) throw new HttpError(400, "Photos and videos can't be changed after saving yet");
+  const patch: Partial<Omit<EntryInput, 'media'>> = {};
   if (b.title !== undefined) patch.title = checkString(b.title, 'title', LIMITS.title);
   if (b.mood !== undefined) patch.mood = checkString(b.mood, 'mood', LIMITS.mood);
   if (b.answers !== undefined) patch.answers = checkAnswers(b.answers);

@@ -16,5 +16,5 @@ export const handler = withErrors(async (event: APIGatewayProxyEventV2) => {
   );
   if (!result.Item) throw new HttpError(404, 'Entry not found');
 
-  return json(200, toEntry(result.Item as EntryItem));
+  return json(200, await toEntry(userId, result.Item as EntryItem));
 });

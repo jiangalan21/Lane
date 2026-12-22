@@ -6,7 +6,9 @@ import { entryGradient, formatDate, useDeleteEntry, useEntry, usePrefetchNearEnd
 export default function PostDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { data: post, status, error } = useEntry(id);
+  const { data: full, summary, status, error } = useEntry(id);
+  // Until the full entry arrives, draw what the feed already knows.
+  const post = full ?? summary;
   const deleteEntry = useDeleteEntry();
   // Not stored yet: favorites need a field on the entry (later).
   const [isFavorite, setIsFavorite] = useState(false);
@@ -19,7 +21,7 @@ export default function PostDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  if (status === 'pending') {
+  if (status === 'pending' && !summary) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-8">
         <div className="bg-white/5 rounded-lg h-96 animate-pulse" aria-busy="true" />
@@ -27,7 +29,7 @@ export default function PostDetailPage() {
     );
   }
 
-  if (!post) {
+  if (!post || (status === 'error' && !full)) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-8 text-center">
         <p className="text-white/60">{error?.message ?? 'Entry not found'}</p>
@@ -39,7 +41,7 @@ export default function PostDetailPage() {
   }
 
   const date = formatDate(post.createdAt);
-  const answers = Object.entries(post.answers);
+  const answers = full ? Object.entries(full.answers) : null;
 
   const handleDelete = () => {
     if (!window.confirm('Delete this entry? This cannot be undone.')) return;
@@ -81,15 +83,47 @@ export default function PostDetailPage() {
           </div>
         </div>
 
-        {/* Photo placeholder until media lands (Day 5) */}
-        <div
-          className="rounded-lg aspect-[3/4] max-w-md mx-auto mb-8 border border-white/10"
-          style={{ background: entryGradient(post.id) }}
-        />
+        {/* Photos and videos. Each sits in a fixed 4:5 frame, so nothing
+            jumps while they load. Entries without media keep their gradient. */}
+        <div className="space-y-4 max-w-md mx-auto mb-8">
+          {full && full.media.length > 0 ? (
+            full.media.map((m) => (
+              <div key={m.id} className="rounded-lg aspect-[4/5] overflow-hidden bg-black border border-white/10">
+                {m.type === 'video' ? (
+                  <video
+                    src={m.url}
+                    poster={m.thumbUrl ?? undefined}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <img src={m.url} alt="" decoding="async" className="w-full h-full object-contain" />
+                )}
+              </div>
+            ))
+          ) : full || !summary?.mediaCount ? (
+            <div
+              className="rounded-lg aspect-[3/4] border border-white/10"
+              style={{ background: entryGradient(post.id) }}
+            />
+          ) : (
+            Array.from({ length: summary.mediaCount }, (_, i) => (
+              <div key={i} className="rounded-lg aspect-[4/5] bg-white/5 animate-pulse" />
+            ))
+          )}
+        </div>
 
         <div className="space-y-6">
-          {answers.length === 0 && <p className="text-center text-white/40">No reflections for this entry.</p>}
-          {answers.map(([question, answer]) => (
+          {answers === null && (
+            <div className="space-y-3" aria-busy="true">
+              <div className="h-5 w-2/3 rounded bg-white/5 animate-pulse" />
+              <div className="h-16 rounded bg-white/5 animate-pulse" />
+            </div>
+          )}
+          {answers?.length === 0 && <p className="text-center text-white/40">No reflections for this entry.</p>}
+          {answers?.map(([question, answer]) => (
             <div key={question} className="border-l-2 border-[#4a6fa5] pl-4">
               <p className="text-lg font-semibold mb-2 text-[#4a6fa5]">[ {question} ]</p>
               <p className="text-white/80 leading-relaxed whitespace-pre-wrap">{answer}</p>

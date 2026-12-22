@@ -15,6 +15,7 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as iam from 'aws-cdk-lib/aws-iam';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const backendDir = path.join(here, '..', '..', 'backend');
@@ -51,13 +52,47 @@ export class LaneStack extends cdk.Stack {
           retention: logs.RetentionDays.ONE_WEEK,
           removalPolicy: cdk.RemovalPolicy.DESTROY,
         }),
-        bundling: { minify: true, sourceMap: true },
+        bundling: {
+          minify: true,
+          sourceMap: true,
+          // Bundle our own AWS SDK instead of using the copy in the Lambda
+          // runtime: the runtime's version can lag, and it may not include
+          // the S3 presigning packages.
+          externalModules: [],
+        },
       });
 
     const hello = fn('HelloFn', 'hello.ts');
 
+    // Photos and videos: a private bucket. Nobody can read it directly; the
+    // API hands out short-lived signed links per file instead.
+    const media = new s3.Bucket(this, 'MediaBucket', {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      enforceSSL: true,
+      // Deleting a file keeps the old version for 30 days, so a mistaken
+      // delete can be undone from the console.
+      versioned: true,
+      lifecycleRules: [
+        {
+          id: 'expire-unsaved-uploads',
+          // Uploads start tagged state=pending; saving an entry clears it.
+          // Files from an entry you never saved are deleted after a day.
+          tagFilters: { state: 'pending' },
+          expiration: cdk.Duration.days(1),
+        },
+        {
+          id: 'expire-old-versions',
+          noncurrentVersionExpiration: cdk.Duration.days(30),
+          expiredObjectDeleteMarker: true,
+          abortIncompleteMultipartUploadAfter: cdk.Duration.days(1),
+        },
+      ],
+      // Your photos are user data: keep them even if the stack is destroyed.
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+    });
+
     // Who you are comes from the verified Cognito token, never the request.
-    const entryEnv = { TABLE_NAME: entries.tableName };
+    const entryEnv = { TABLE_NAME: entries.tableName, MEDIA_BUCKET: media.bucketName };
 
     // Sign-in: a Cognito user pool. Self sign-up is off, so only accounts you
     // create (admin-create-user) can sign in. Sign in with email.
@@ -112,6 +147,33 @@ export class LaneStack extends cdk.Stack {
     entries.grant(updateEntry, 'dynamodb:UpdateItem');
     entries.grant(deleteEntry, 'dynamodb:DeleteItem');
 
+    // Uploads: hands out presigned POST forms; the browser sends the file
+    // straight to S3.
+    const createUpload = fn('CreateUploadFn', 'uploads/create.ts', { MEDIA_BUCKET: media.bucketName });
+
+    // S3 permissions, each limited to the users/ folder. A presigned link
+    // only works if the function that signed it is allowed the action.
+    const allowMedia = (handler: NodejsFunction, ...actions: string[]) =>
+      handler.addToRolePolicy(
+        new iam.PolicyStatement({ actions, resources: [media.arnForObjects('users/*')] }),
+      );
+    allowMedia(createUpload, 's3:PutObject', 's3:PutObjectTagging'); // signs uploads (with the pending tag)
+    allowMedia(createEntry, 's3:PutObjectTagging', 's3:GetObject'); // claims uploads, signs read links
+    // Without ListBucket, S3 hides whether a key exists and answers a missing
+    // upload with AccessDenied instead of NoSuchKey. Let it tell the difference,
+    // but only inside users/.
+    createEntry.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['s3:ListBucket'],
+        resources: [media.bucketArn],
+        conditions: { StringLike: { 's3:prefix': ['users/*'] } },
+      }),
+    );
+    allowMedia(listEntries, 's3:GetObject');
+    allowMedia(getEntry, 's3:GetObject');
+    allowMedia(updateEntry, 's3:GetObject');
+    allowMedia(deleteEntry, 's3:DeleteObject');
+
     // Website: a private bucket served only through CloudFront (HTTPS, cached
     // at the edge). Origin Access Control lets CloudFront read the bucket;
     // nothing else can.
@@ -140,11 +202,20 @@ export class LaneStack extends cdk.Stack {
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100, // North America + Europe edges
     });
     const siteUrl = `https://${site.distributionDomainName}`;
+    const appOrigins = ['http://localhost:5173', 'http://localhost:4173', siteUrl];
+
+    // The browser uploads to S3 from the site's origin, so S3 has to allow it.
+    media.addCorsRule({
+      allowedOrigins: appOrigins,
+      allowedMethods: [s3.HttpMethods.POST, s3.HttpMethods.GET, s3.HttpMethods.HEAD],
+      allowedHeaders: ['*'],
+      maxAge: 3000,
+    });
 
     const api = new apigwv2.HttpApi(this, 'LaneApi', {
       apiName: 'lane-api',
       corsPreflight: {
-        allowOrigins: ['http://localhost:5173', 'http://localhost:4173', siteUrl],
+        allowOrigins: appOrigins,
         allowMethods: [apigwv2.CorsHttpMethod.ANY],
         allowHeaders: ['content-type', 'authorization'],
       },
@@ -170,6 +241,7 @@ export class LaneStack extends cdk.Stack {
     route('/entries/{id}', apigwv2.HttpMethod.GET, getEntry);
     route('/entries/{id}', apigwv2.HttpMethod.PUT, updateEntry);
     route('/entries/{id}', apigwv2.HttpMethod.DELETE, deleteEntry);
+    route('/uploads', apigwv2.HttpMethod.POST, createUpload);
 
     // Cap traffic so a bug or an abusive client can't run up the bill.
     const stage = api.defaultStage?.node.defaultChild as apigwv2.CfnStage;
@@ -211,6 +283,7 @@ export class LaneStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'SiteUrl', { value: siteUrl });
     new cdk.CfnOutput(this, 'ApiUrl', { value: api.apiEndpoint });
     new cdk.CfnOutput(this, 'EntriesTableName', { value: entries.tableName });
+    new cdk.CfnOutput(this, 'MediaBucketName', { value: media.bucketName });
     new cdk.CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
     new cdk.CfnOutput(this, 'UserPoolClientId', { value: userPoolClient.userPoolClientId });
   }

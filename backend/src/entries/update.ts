@@ -7,7 +7,7 @@ import { entrySk, parseEntryPatch, toEntry, userPk, type EntryItem } from '../li
 import { HttpError, json, parseJsonBody, withErrors } from '../lib/http.js';
 import { entryIdParam } from '../lib/params.js';
 
-// PUT /entries/{id} — send any of title, mood, answers
+// PUT /entries/{id} — send any of title, mood, answers (media is fixed once saved)
 export const handler = withErrors(async (event: APIGatewayProxyEventV2) => {
   const userId = getUserId(event);
   const id = entryIdParam(event);
@@ -35,7 +35,7 @@ export const handler = withErrors(async (event: APIGatewayProxyEventV2) => {
         ReturnValues: 'ALL_NEW',
       }),
     );
-    return json(200, toEntry(result.Attributes as EntryItem));
+    return json(200, await toEntry(userId, result.Attributes as EntryItem));
   } catch (err) {
     if (err instanceof ConditionalCheckFailedException) throw new HttpError(404, 'Entry not found');
     throw err;
