@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Calendar as CalendarIcon } from 'lucide-react';
+import PromptSettings from './PromptSettings';
 
 export default function ProfilePage() {
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
@@ -113,6 +114,8 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
+
+      <PromptSettings />
 
       {/* Posts Calendar */}
       <div className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-lg p-6 mb-8">

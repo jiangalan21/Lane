@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { ArrowLeft, Image as ImageIcon, X } from 'lucide-react';
 import svgPaths from "../../imports/WriteCaption/svg-5zb1nmlhe8";
 import { useCreateEntry } from '../api/entries';
@@ -26,10 +26,13 @@ export default function CreatePostPage() {
   const [title, setTitle] = useState('');
   const [mood, setMood] = useState('');
   const [answers, setAnswers] = useState<{ [key: string]: string }>({});
+  // Opened from a notification? Its question comes first.
+  const [searchParams] = useSearchParams();
+  const fromNotification = searchParams.get('prompt')?.trim().slice(0, 300) || null;
   const [selectedPrompts] = useState(() => {
     // Randomly select 3 prompts
-    const shuffled = [...prompts].sort(() => 0.5 - Math.random());
-    return shuffled.slice(0, 3);
+    const shuffled = [...prompts].filter((p) => p !== fromNotification).sort(() => 0.5 - Math.random());
+    return fromNotification ? [fromNotification, ...shuffled.slice(0, 2)] : shuffled.slice(0, 3);
   });
 
   const createEntry = useCreateEntry();

@@ -9,6 +9,7 @@ import CreatePostPage from './components/CreatePostPage';
 import PostDetailPage from './components/PostDetailPage';
 import SignInPage from './components/SignInPage';
 import { signOut } from './auth/session';
+import { disablePrompts } from './push/push';
 import { useSignedIn } from './auth/useAuth';
 
 function Navigation() {
@@ -78,8 +79,10 @@ function Navigation() {
                 New Entry
               </button>
               <button
-                onClick={() => {
+                onClick={async () => {
                   setShowMenu(false);
+                  // Stop prompts on this device first (that call still needs the token).
+                  await disablePrompts().catch(() => undefined);
                   queryClient.clear(); // drop cached entries before anyone else signs in
                   void signOut();
                   navigate('/');
