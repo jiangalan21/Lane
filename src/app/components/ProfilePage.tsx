@@ -76,16 +76,6 @@ export default function ProfilePage() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
-      {/* Menu Icon - matches Figma design */}
-      <div className="fixed top-16 right-4 z-40">
-        <div className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] w-12 h-12 rounded flex items-center justify-center">
-          <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24">
-            <line stroke="white" strokeWidth="2" x1="6" x2="18" y1="7" y2="7" />
-            <line stroke="white" strokeWidth="2" x1="6" x2="18" y1="12" y2="12" />
-            <line stroke="white" strokeWidth="2" x1="6" x2="18" y1="17" y2="17" />
-          </svg>
-        </div>
-      </div>
 
       {/* Profile Header */}
       <div className="text-center mb-8">

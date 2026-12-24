@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './api/entries';
 import { Home, User, PlusCircle, Menu } from 'lucide-react';
@@ -37,13 +38,25 @@ function Navigation() {
       </div>
 
       {/* Slide-out Menu */}
+      <AnimatePresence>
       {showMenu && (
         <>
-          <div
+          <m.div
+            key="scrim"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
             className="fixed inset-0 bg-black/50 z-40"
             onClick={() => setShowMenu(false)}
           />
-          <div className="fixed top-0 right-0 bottom-0 w-64 bg-[#222] shadow-lg z-50 p-6">
+          <m.div
+            key="panel"
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'tween', ease: [0.22, 1, 0.36, 1], duration: 0.3 }}
+            className="fixed top-0 right-0 bottom-0 w-64 bg-[#222] shadow-lg z-50 p-6">
             <button
               onClick={() => setShowMenu(false)}
               className="absolute top-4 right-4 text-white/60 hover:text-white"
@@ -92,9 +105,10 @@ function Navigation() {
                 Sign out
               </button>
             </nav>
-          </div>
+          </m.div>
         </>
       )}
+      </AnimatePresence>
 
       {/* Floating Home Button - Bottom Left */}
       <button
@@ -115,7 +129,25 @@ function Navigation() {
   );
 }
 
+/**
+ * Every page fades and rises in, and fades out as you leave, so moving
+ * around feels like one continuous app instead of hard cuts.
+ */
+function Page({ children }: { children: ReactNode }) {
+  return (
+    <m.main
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -8 }}
+      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {children}
+    </m.main>
+  );
+}
+
 function AppContent() {
+  const location = useLocation();
   const signedIn = useSignedIn();
   // Signed out (by you, or because a token expired): forget cached entries.
   useEffect(() => {
@@ -123,14 +155,18 @@ function AppContent() {
   }, [signedIn]);
   if (!signedIn) return <div className="min-h-screen bg-background text-foreground"><SignInPage /></div>;
   return (
-    <div className="min-h-screen bg-background text-foreground pt-16">
+    // pb-28 keeps the floating Home and + buttons from covering the last content.
+    <div className="min-h-screen bg-background text-foreground pt-16 pb-28">
       <Navigation />
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/create" element={<CreatePostPage />} />
-        <Route path="/post/:id" element={<PostDetailPage />} />
-      </Routes>
+      {/* mode="wait": the old page finishes leaving before the new one enters. */}
+      <AnimatePresence mode="wait" initial={false}>
+        <Routes location={location} key={location.pathname}>
+          <Route path="/" element={<Page><HomePage /></Page>} />
+          <Route path="/profile" element={<Page><ProfilePage /></Page>} />
+          <Route path="/create" element={<Page><CreatePostPage /></Page>} />
+          <Route path="/post/:id" element={<Page><PostDetailPage /></Page>} />
+        </Routes>
+      </AnimatePresence>
     </div>
   );
 }
@@ -140,9 +176,15 @@ export default function App() {
     // The query cache lives above the routes, so loaded entries survive
     // navigating between Home and an entry.
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AppContent />
-      </BrowserRouter>
+      {/* Respect the phone's "reduce motion" setting everywhere. */}
+      {/* LazyMotion loads only the animation features used, keeping the bundle small. */}
+      <LazyMotion features={domAnimation} strict>
+        <MotionConfig reducedMotion="user">
+          <BrowserRouter>
+            <AppContent />
+          </BrowserRouter>
+        </MotionConfig>
+      </LazyMotion>
     </QueryClientProvider>
   );
 }
