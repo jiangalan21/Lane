@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Bell, BellOff } from 'lucide-react';
 import {
   disablePrompts,
   enablePrompts,
@@ -46,14 +45,11 @@ export default function PromptSettings() {
   const blocked = state !== null && state !== 'on' && state !== 'off';
 
   return (
-    <div className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-lg p-6 mb-8 text-left">
+    <div className="px-[18px] py-4 text-left">
       <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          {on ? <Bell className="w-6 h-6 text-[#4a6fa5]" /> : <BellOff className="w-6 h-6 text-white/40" />}
-          <div>
-            <h2 className="text-xl font-semibold">Daily prompt</h2>
-            <p className="text-sm text-white/60">One question a day, at a random time between 9 am and 9 pm.</p>
-          </div>
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-sm font-light">Daily prompt</h2>
+          <p className="text-xs text-white/60 leading-relaxed">One question, sometime between 9 AM and 9 PM.</p>
         </div>
         {!blocked && (
           <button
@@ -71,16 +67,16 @@ export default function PromptSettings() {
                 return "Prompts are on. You'll get one a day, at a random time.";
               })
             }
-            className={`relative shrink-0 w-14 h-8 rounded-full transition-colors disabled:opacity-40 ${on ? 'bg-[#4a6fa5]' : 'bg-white/20'}`}
+            className={`relative shrink-0 w-[46px] h-7 rounded-full transition-colors duration-300 disabled:opacity-40 ${on ? 'bg-white/80' : 'bg-white/12'}`}
           >
             <span
-              className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white transition-transform ${on ? 'translate-x-6' : ''}`}
+              className={`absolute top-[3px] left-[3px] w-[22px] h-[22px] rounded-full transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? 'translate-x-[18px] bg-[#111214]' : 'bg-white/70'}`}
             />
           </button>
         )}
       </div>
 
-      {blocked && <p className="mt-4 text-sm text-white/60">{messages[state]}</p>}
+      {blocked && <p className="mt-3 text-xs leading-relaxed text-white/60">{messages[state]}</p>}
 
       {on && (
         <button
@@ -91,13 +87,13 @@ export default function PromptSettings() {
               return r.sent > 0 ? 'Sent. It should arrive in a few seconds.' : 'No device could be reached.';
             })
           }
-          className="mt-4 text-sm text-[#4a6fa5] hover:underline disabled:opacity-40"
+          className="mt-2 -ml-1 px-1 h-9 text-xs tracking-wide text-white/80 underline-offset-4 hover:underline disabled:opacity-40"
         >
           Send me one now
         </button>
       )}
       {note && (
-        <p className="mt-3 text-sm text-white/70" role="status">
+        <p className="mt-1 text-xs text-white/70" role="status">
           {note}
         </p>
       )}

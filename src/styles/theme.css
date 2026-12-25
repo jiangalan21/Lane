@@ -2,29 +2,29 @@
 
 :root {
   --font-size: 16px;
-  --background: #0a0f1a;
+  --background: #141518;
   --foreground: #ffffff;
-  --card: #222222;
+  --card: rgba(255, 255, 255, 0.06);
   --card-foreground: #ffffff;
-  --popover: #1a1f2e;
+  --popover: #1d1e22;
   --popover-foreground: #ffffff;
-  --primary: #4a6fa5;
-  --primary-foreground: #ffffff;
-  --secondary: #2d3e5f;
+  --primary: rgba(255, 255, 255, 0.86);
+  --primary-foreground: #111214;
+  --secondary: rgba(255, 255, 255, 0.08);
   --secondary-foreground: #ffffff;
-  --muted: #1a2332;
-  --muted-foreground: #8d9db5;
-  --accent: #3d5a80;
+  --muted: rgba(255, 255, 255, 0.06);
+  --muted-foreground: rgba(255, 255, 255, 0.62);
+  --accent: rgba(255, 255, 255, 0.12);
   --accent-foreground: #ffffff;
-  --destructive: #d4183d;
+  --destructive: #e0a3a3;
   --destructive-foreground: #ffffff;
-  --border: rgba(255, 255, 255, 0.1);
+  --border: rgba(255, 255, 255, 0.08);
   --input: transparent;
-  --input-background: #1a2332;
-  --switch-background: #2d3e5f;
+  --input-background: rgba(255, 255, 255, 0.06);
+  --switch-background: rgba(255, 255, 255, 0.12);
   --font-weight-medium: 500;
   --font-weight-normal: 400;
-  --ring: rgba(74, 111, 165, 0.5);
+  --ring: rgba(255, 255, 255, 0.35);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -126,7 +126,8 @@
 
   body {
     @apply bg-background text-foreground;
-    font-family: 'Inter', sans-serif;
+    font-family: 'Sora', system-ui, sans-serif;
+    font-weight: 300;
     letter-spacing: -0.08em;
   }
 

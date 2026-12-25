@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { ArrowLeft, Image as ImageIcon, X } from 'lucide-react';
-import svgPaths from "../../imports/WriteCaption/svg-5zb1nmlhe8";
+import { ChevronLeft, X } from 'lucide-react';
 import { useCreateEntry } from '../api/entries';
 import { CONTENT_TYPES, MAX_MEDIA, checkFile, contentTypeOf, uploadMedia, type MediaInput } from '../api/media';
 
@@ -106,177 +105,144 @@ export default function CreatePostPage() {
     ? `Uploading ${upload.index + 1} of ${picked.length}… ${Math.round(upload.progress * 100)}%`
     : createEntry.isPending
       ? 'Saving…'
-      : 'Save Entry';
+      : 'Keep it';
+
+  const field = 'w-full bg-white/[0.06] rounded-2xl px-[18px] py-4 outline-none font-light placeholder:text-white/45 focus:bg-white/[0.09] transition-colors';
+  const [first, ...others] = selectedPrompts;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
-      {/* Header with back arrow */}
-      <div className="flex items-center gap-4 mb-8">
-        <button
-          onClick={() => navigate('/')}
-          className="p-2 hover:bg-white/5 rounded-lg transition-colors"
-        >
-          <ArrowLeft className="w-6 h-6" />
+    <div className="flex flex-col gap-7">
+      <header className="flex items-center justify-between">
+        <button onClick={() => navigate(-1)} aria-label="Back" className="-ml-2 w-11 h-11 flex items-center justify-center text-white/70">
+          <ChevronLeft className="w-6 h-6" strokeWidth={1.2} />
         </button>
-        <h1 className="text-3xl font-bold">New Entry</h1>
+        <span className="label">
+          {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+        </span>
+      </header>
+
+      {/* Tonight's question leads, large and quiet. */}
+      <div className="flex flex-col gap-4">
+        <span className="label">{fromNotification ? "Tonight's prompt" : 'A question to sit with'}</span>
+        <label htmlFor="prompt-0" className="text-[28px] leading-[1.25] font-extralight">
+          {first}
+        </label>
+        <textarea
+          id="prompt-0"
+          value={answers[first] || ''}
+          onChange={(e) => setAnswers({ ...answers, [first]: e.target.value })}
+          placeholder="Take a breath. Write slowly."
+          className={`${field} min-h-[180px] resize-none text-[15px] leading-[1.65]`}
+        />
       </div>
 
-
-      {/* Arrow decoration - from Figma design */}
-      <div className="hidden md:block fixed left-8 top-32 w-16 h-16 opacity-20">
-        <svg className="w-full h-full" fill="white" viewBox="0 0 83.6396 147.279">
-          <path d={svgPaths.p229ff380} />
-        </svg>
-      </div>
-
-      <div className="space-y-6">
-        {/* Title Input - matches Figma design */}
-        <div>
-          <label className="block text-sm text-white/60 mb-2">Title / Mood / Emoji</label>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-lg p-6">
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Give this moment a title..."
-                className="w-full bg-transparent border-none outline-none text-lg"
-              />
-            </div>
-            <div className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-lg p-6">
-              <input
-                type="text"
-                value={mood}
-                onChange={(e) => setMood(e.target.value)}
-                placeholder="Emoji or mood..."
-                className="w-full bg-transparent border-none outline-none text-lg text-center text-4xl"
-                maxLength={8}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Optional photos and videos */}
-        <div className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-lg p-6">
-          <div className="flex items-center gap-3 mb-3">
-            <ImageIcon className="w-5 h-5 text-white/40" />
-            <span className="text-white/60">Add photos or a video (optional, up to {MAX_MEDIA})</span>
-          </div>
-
-          {picked.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
-              {picked.map((p, i) => (
-                <div key={p.key} className="relative aspect-square rounded-lg overflow-hidden bg-black">
-                  {p.isVideo ? (
-                    <video src={p.preview} muted playsInline preload="metadata" className="w-full h-full object-cover" />
-                  ) : (
-                    <img src={p.preview} alt={p.file.name} className="w-full h-full object-cover" />
-                  )}
-                  {upload?.index === i && (
-                    <div className="absolute inset-x-0 bottom-0 h-1.5 bg-black/50">
-                      <div className="h-full bg-[#4a6fa5]" style={{ width: `${upload.progress * 100}%` }} />
-                    </div>
-                  )}
-                  {!busy && (
-                    <button
-                      type="button"
-                      onClick={() => removeFile(p.key)}
-                      className="absolute top-1.5 right-1.5 bg-black/60 rounded-full p-1 hover:bg-black/80"
-                      aria-label={`Remove ${p.file.name}`}
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {picked.length < MAX_MEDIA && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => fileInput.current?.click()}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                addFiles(e.dataTransfer.files);
-              }}
-              className="w-full border-2 border-dashed border-white/20 rounded-lg py-8 text-white/40 hover:border-white/40 hover:text-white/60 transition-colors disabled:opacity-40"
-            >
-              Tap to take or choose a photo or video, or drag one here
-            </button>
-          )}
-          {/* On a phone this offers the camera or your library. */}
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            hidden
-            data-testid="media-input"
-            onChange={(e) => {
-              addFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
-          {fileError && <p className="mt-3 text-sm text-red-400" role="alert">{fileError}</p>}
-        </div>
-
-        {/* Reflection Prompts - matches Figma design */}
-        <div className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-lg p-6">
-          <p className="text-sm text-white/60 mb-6">
-            Reflect on today with a few prompts to help capture the essence of this moment
-          </p>
-
-          <div className="space-y-6">
-            {selectedPrompts.map((prompt, index) => (
-              <div key={index}>
-                <label className="block text-base font-semibold mb-3">{prompt}</label>
-                <textarea
-                  value={answers[prompt] || ''}
-                  onChange={(e) =>
-                    setAnswers({ ...answers, [prompt]: e.target.value })
-                  }
-                  placeholder="Your thoughts..."
-                  className="w-full bg-[#1a2332] rounded-lg p-4 min-h-[100px] resize-none border border-white/10 focus:border-[#4a6fa5] outline-none transition-colors"
-                />
+      {/* Photos and videos, optional. */}
+      <div className="flex flex-col gap-3">
+        <span className="label">Pictures, if you have them</span>
+        {picked.length > 0 && (
+          <div className="grid grid-cols-4 gap-2">
+            {picked.map((p, i) => (
+              <div key={p.key} className="relative aspect-square rounded-lg overflow-hidden bg-black">
+                {p.isVideo ? (
+                  <video src={p.preview} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                ) : (
+                  <img src={p.preview} alt={p.file.name} className="w-full h-full object-cover" />
+                )}
+                {upload?.index === i && (
+                  <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                    <div className="h-full bg-white/85" style={{ width: `${upload.progress * 100}%` }} />
+                  </div>
+                )}
+                {!busy && (
+                  <button
+                    type="button"
+                    onClick={() => removeFile(p.key)}
+                    className="absolute top-1 right-1 bg-black/60 rounded-full p-1 hover:bg-black/80"
+                    aria-label={`Remove ${p.file.name}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
-        </div>
-
-        {/* Submit Button - matches Figma design */}
-        <div className="flex justify-center pt-4">
+        )}
+        {picked.length < MAX_MEDIA && (
           <button
-            onClick={() => void handleSubmit()}
-            disabled={!title.trim() || !mood.trim() || busy}
-            className="bg-[#222] shadow-[4px_4px_4px_0px_rgba(255,255,255,0.25)] rounded-full px-16 py-4 text-lg font-medium hover:bg-[#2a2a2a] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            type="button"
+            disabled={busy}
+            onClick={() => fileInput.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              addFiles(e.dataTransfer.files);
+            }}
+            className="glass h-[50px] rounded-full text-sm tracking-wide disabled:opacity-40"
           >
-            {buttonLabel}
+            Add a photo or video
           </button>
-        </div>
-
-        {uploadError && (
-          <p className="text-center text-sm text-red-400" role="alert">
-            Couldn't upload: {uploadError}
-          </p>
         )}
-        {createEntry.isError && (
-          <p className="text-center text-sm text-red-400" role="alert">
-            Couldn't save: {createEntry.error.message}
-          </p>
-        )}
-
-        <p className="text-center text-sm text-white/40 mt-4">
-          {new Date().toLocaleDateString('en-US', {
-            weekday: 'long',
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric'
-          })}
-        </p>
+        {/* On a phone this offers the camera or your library. */}
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*,video/*"
+          multiple
+          hidden
+          data-testid="media-input"
+          onChange={(e) => {
+            addFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        {fileError && <p className="text-sm text-white/80" role="alert">{fileError}</p>}
       </div>
+
+      {/* The rest of the reflection. */}
+      {others.map((prompt, index) => (
+        <div key={prompt} className="flex flex-col gap-3">
+          <label htmlFor={`prompt-${index + 1}`} className="text-[17px] font-light leading-snug text-white/85">
+            {prompt}
+          </label>
+          <textarea
+            id={`prompt-${index + 1}`}
+            value={answers[prompt] || ''}
+            onChange={(e) => setAnswers({ ...answers, [prompt]: e.target.value })}
+            placeholder="If something comes to mind…"
+            className={`${field} min-h-[100px] resize-none text-[15px] leading-[1.65]`}
+          />
+        </div>
+      ))}
+
+      <div className="grid grid-cols-[1fr_5.5rem] gap-2.5">
+        <div className="flex flex-col gap-2">
+          <label htmlFor="title" className="label">Name this memory</label>
+          <input id="title" type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Sunset from the roof" className={`${field} text-base`} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="mood" className="label">Mood</label>
+          <input id="mood" type="text" value={mood} onChange={(e) => setMood(e.target.value)} placeholder="🌙" maxLength={8} className={`${field} text-2xl text-center py-3`} />
+        </div>
+      </div>
+
+      <button
+        onClick={() => void handleSubmit()}
+        disabled={!title.trim() || !mood.trim() || busy}
+        className="h-[50px] rounded-full bg-white/85 text-[#111214] text-sm tracking-wide transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
+      >
+        {buttonLabel}
+      </button>
+
+      {uploadError && (
+        <p className="text-center text-sm text-white/80" role="alert">
+          Couldn't upload: {uploadError}
+        </p>
+      )}
+      {createEntry.isError && (
+        <p className="text-center text-sm text-white/80" role="alert">
+          Couldn't save: {createEntry.error.message}
+        </p>
+      )}
     </div>
   );
 }

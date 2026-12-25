@@ -1,0 +1,39 @@
+/*
+ * The void: Lane's endless museum. Dark grey space, drifting dust, slow
+ * streams of light, and wisps that fly off where you tap. Only greys and
+ * translucent white, so every photo sits on neutral ground.
+ */
+html { background: radial-gradient(ellipse at 78% 0%, #2b2c31 0%, #17181b 48%, #0b0b0d 100%) fixed #141518; }
+body { background: transparent; letter-spacing: 0.01em; }
+
+.void { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.void-streams { position: absolute; left: -6%; width: 112%; height: 100%; animation: void-drift 16s ease-in-out infinite alternate; transition: opacity .9s ease; }
+.void-streams path { stroke: #fff; }
+.void-streams .thread { stroke-opacity: .3; stroke-width: 1; }
+.void-streams .thread.faint { stroke-opacity: .15; }
+.void-streams .haze { stroke-opacity: .08; stroke-width: 30; filter: blur(12px); }
+.void-streams .haze.wide { stroke-opacity: .05; stroke-width: 56; filter: blur(22px); }
+.void-dust { position: absolute; border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff; animation: void-twinkle 5s ease-in-out infinite; }
+
+.wisp {
+  position: fixed; z-index: 60; pointer-events: none; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 10px 1px rgba(255,255,255,.9), 0 0 3px #fff;
+  animation: wisp var(--dur) cubic-bezier(.2, .7, .3, 1) forwards;
+}
+
+/* Frosted glass: surfaces float over the void instead of boxing it in. */
+.glass { background: rgba(255, 255, 255, .06); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.glow { box-shadow: 0 0 80px rgba(255, 255, 255, .09), 0 30px 60px rgba(0, 0, 0, .55); }
+.label { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: rgba(255, 255, 255, .62); }
+
+/* An exhibit's words surface one after another. */
+.surface { animation: surface 1.2s ease-out both; }
+
+@keyframes void-drift { from { transform: translate(-30px, 0); } to { transform: translate(30px, -16px); } }
+@keyframes void-twinkle { 0%, 100% { opacity: var(--o); } 50% { opacity: .06; } }
+@keyframes wisp { from { transform: translate(0, 0) scale(1); opacity: .95; } to { transform: translate(var(--dx), var(--dy)) scale(.15); opacity: 0; } }
+@keyframes surface { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .void-streams, .void-dust, .surface { animation: none; }
+}
