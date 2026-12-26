@@ -16,6 +16,9 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const backendDir = path.join(here, '..', '..', 'backend');
@@ -38,13 +41,28 @@ export class LaneStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
-    const fn = (id: string, entry: string, extraEnv: Record<string, string> = {}) =>
+    // A sparse index: only push subscriptions have GSI1PK, so this index holds
+    // just them, and the hourly sender reads it without touching any entry.
+    entries.addGlobalSecondaryIndex({
+      indexName: 'GSI1',
+      partitionKey: { name: 'GSI1PK', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'GSI1SK', type: dynamodb.AttributeType.STRING },
+      readCapacity: 1,
+      writeCapacity: 1,
+    });
+
+    const fn = (
+      id: string,
+      entry: string,
+      extraEnv: Record<string, string> = {},
+      timeout = cdk.Duration.seconds(10),
+    ) =>
       new NodejsFunction(this, id, {
         entry: path.join(backendSrc, entry),
         runtime: lambda.Runtime.NODEJS_22_X,
         architecture: lambda.Architecture.ARM_64,
         memorySize: 256,
-        timeout: cdk.Duration.seconds(10),
+        timeout,
         projectRoot: backendDir,
         depsLockFilePath: path.join(backendDir, 'package-lock.json'),
         environment: extraEnv,
@@ -174,6 +192,22 @@ export class LaneStack extends cdk.Stack {
     allowMedia(updateEntry, 's3:GetObject');
     allowMedia(deleteEntry, 's3:DeleteObject');
 
+    // Push prompts. The VAPID key pair is made once on your PC and kept in
+    // SSM Parameter Store (see infra/README.md): the public key is plain
+    // config, the private key a SecureString that never appears in code,
+    // templates or the console output. Lambdas read it at run time.
+    const vapidPublicKey = ssm.StringParameter.valueForStringParameter(this, '/lane/vapid/public');
+    const vapidPrivateParam = '/lane/vapid/private';
+    const allowVapidKey = (handler: NodejsFunction) =>
+      handler.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [
+            cdk.Stack.of(this).formatArn({ service: 'ssm', resource: 'parameter', resourceName: vapidPrivateParam.slice(1) }),
+          ],
+        }),
+      );
+
     // Website: a private bucket served only through CloudFront (HTTPS, cached
     // at the edge). Origin Access Control lets CloudFront read the bucket;
     // nothing else can.
@@ -202,6 +236,33 @@ export class LaneStack extends cdk.Stack {
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100, // North America + Europe edges
     });
     const siteUrl = `https://${site.distributionDomainName}`;
+
+    const pushEnv = {
+      TABLE_NAME: entries.tableName,
+      VAPID_PUBLIC_KEY: vapidPublicKey,
+      VAPID_PRIVATE_KEY_PARAM: vapidPrivateParam,
+      // Push services want a way to reach the sender; the site URL is enough.
+      VAPID_SUBJECT: siteUrl,
+    };
+    const subscribePush = fn('SubscribePushFn', 'push/subscribe.ts', { TABLE_NAME: entries.tableName });
+    const unsubscribePush = fn('UnsubscribePushFn', 'push/unsubscribe.ts', { TABLE_NAME: entries.tableName });
+    const testPush = fn('TestPushFn', 'push/test.ts', pushEnv);
+    const sendPrompts = fn('SendPromptsFn', 'push/send-prompts.ts', pushEnv, cdk.Duration.minutes(1));
+
+    entries.grant(subscribePush, 'dynamodb:UpdateItem');
+    entries.grant(unsubscribePush, 'dynamodb:DeleteItem');
+    entries.grant(testPush, 'dynamodb:Query', 'dynamodb:DeleteItem');
+    entries.grant(sendPrompts, 'dynamodb:Query', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem');
+    allowVapidKey(testPush);
+    allowVapidKey(sendPrompts);
+
+    // Every hour, EventBridge Scheduler invokes the sender. Each subscription
+    // gets one prompt a day at a random hour between 9:00 and 21:00 local.
+    new scheduler.Schedule(this, 'HourlyPrompts', {
+      description: 'Lane: send today\'s journaling prompt to subscriptions whose random hour has come',
+      schedule: scheduler.ScheduleExpression.cron({ minute: '7' }),
+      target: new schedulerTargets.LambdaInvoke(sendPrompts, { retryAttempts: 0 }),
+    });
     const appOrigins = ['http://localhost:5173', 'http://localhost:4173', siteUrl];
 
     // The browser uploads to S3 from the site's origin, so S3 has to allow it.
@@ -242,37 +303,45 @@ export class LaneStack extends cdk.Stack {
     route('/entries/{id}', apigwv2.HttpMethod.PUT, updateEntry);
     route('/entries/{id}', apigwv2.HttpMethod.DELETE, deleteEntry);
     route('/uploads', apigwv2.HttpMethod.POST, createUpload);
+    route('/push/subscriptions', apigwv2.HttpMethod.POST, subscribePush);
+    route('/push/subscriptions', apigwv2.HttpMethod.DELETE, unsubscribePush);
+    route('/push/test', apigwv2.HttpMethod.POST, testPush);
 
     // Cap traffic so a bug or an abusive client can't run up the bill.
     const stage = api.defaultStage?.node.defaultChild as apigwv2.CfnStage;
     stage.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
 
     // Upload the built site (run `npm run build` in the repo root first).
-    // Hashed files under assets/ never change, so cache them for a year;
-    // index.html and config.json must always be fresh.
+    // Only assets/ has content-hashed names, so only it is cached for a year.
+    // Everything else (index.html, config.json, sw.js, the manifest, icons)
+    // keeps its name across versions, so it must always be revalidated.
+    // A service worker stuck in a year-long cache could never be updated.
     if (fs.existsSync(path.join(siteDist, 'index.html'))) {
       new s3deploy.BucketDeployment(this, 'DeploySiteAssets', {
         destinationBucket: siteBucket,
-        sources: [s3deploy.Source.asset(siteDist, { exclude: ['index.html'] })],
+        destinationKeyPrefix: 'assets/',
+        sources: [s3deploy.Source.asset(path.join(siteDist, 'assets'))],
         cacheControl: [s3deploy.CacheControl.fromString('public, max-age=31536000, immutable')],
         prune: false,
       });
       new s3deploy.BucketDeployment(this, 'DeploySiteEntry', {
         destinationBucket: siteBucket,
         sources: [
-          s3deploy.Source.asset(siteDist, { exclude: ['*', '!index.html'] }),
+          s3deploy.Source.asset(siteDist, { exclude: ['assets', 'assets/*'] }),
           // The app reads the API URL from here, so one build fits any deploy.
           s3deploy.Source.jsonData('config.json', {
             apiUrl: api.apiEndpoint,
             region: this.region,
             userPoolId: userPool.userPoolId,
             userPoolClientId: userPoolClient.userPoolClientId,
+            vapidPublicKey,
           }),
         ],
         cacheControl: [s3deploy.CacheControl.noCache()],
         prune: false,
         distribution: site,
-        distributionPaths: ['/index.html', '/config.json'],
+        // One wildcard counts as one path (the first 1,000 a month are free).
+        distributionPaths: ['/*'],
       });
     } else {
       cdk.Annotations.of(this).addWarning(

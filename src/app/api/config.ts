@@ -12,6 +12,8 @@ export interface AppConfig {
   region: string;
   userPoolId: string;
   userPoolClientId: string;
+  /** Public half of the VAPID key pair; browsers tie push subscriptions to it. */
+  vapidPublicKey?: string;
 }
 
 let config: Promise<AppConfig> | undefined;
@@ -25,6 +27,7 @@ export const getConfig = (): Promise<AppConfig> => {
         region: String(env.VITE_REGION ?? 'us-east-2'),
         userPoolId: String(env.VITE_USER_POOL_ID ?? ''),
         userPoolClientId: String(env.VITE_USER_POOL_CLIENT_ID ?? ''),
+        vapidPublicKey: env.VITE_VAPID_PUBLIC_KEY ? String(env.VITE_VAPID_PUBLIC_KEY) : undefined,
       };
     }
     const res = await fetch('/config.json', { cache: 'no-store' });

@@ -29,6 +29,9 @@ Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 | `GET /entries/{id}` | `GetEntryFn` | `GetItem`, S3 `GetObject` | `200` + the full entry with a read link per file |
 | `PUT /entries/{id}` | `UpdateEntryFn` | `UpdateItem`, S3 `GetObject` | `200` + the updated entry (send any of `title`, `mood`, `answers`; media can't be changed yet) |
 | `DELETE /entries/{id}` | `DeleteEntryFn` | `DeleteItem`, S3 `DeleteObject` | `204`, and the entry's files are deleted |
+| `POST /push/subscriptions` | `SubscribePushFn` | `UpdateItem` | `201`: saves this device's push subscription and time zone |
+| `DELETE /push/subscriptions` | `UnsubscribePushFn` | `DeleteItem` | `204`: send `{ endpoint }` |
+| `POST /push/test` | `TestPushFn` | `Query`, `DeleteItem`, SSM `GetParameter` | `200` + `{ sent, removed }`: a prompt to all your devices now |
 | `GET /hello` | `HelloFn` | none | `200` |
 
 S3 permissions only cover the `users/*` folder.
@@ -57,6 +60,14 @@ An entry looks like:
 ```
 
 Each Lambda reads your user id from the verified token's `sub` claim, never from the request, so entries are partitioned per user (`PK = USER#<sub>`). `GET /hello` stays public as a health check.
+
+### Daily prompts (Web Push)
+
+- **Opting in** (Profile → Daily prompt): the browser asks permission, then asks its push service (Apple, Google or Mozilla) for a subscription tied to Lane's VAPID public key. The app stores it with your time zone: `PK = USER#<sub>`, `SK = PUSH#<hash>`, plus `GSI1PK = PUSH`, which puts it in a sparse index holding only subscriptions.
+- **Sending**: EventBridge Scheduler runs `SendPromptsFn` at minute 7 of every hour. It reads the push index and, for each device, sends at most one prompt per local day at a random hour between 9:00 and 21:00 (at each hour the chance is 1 / hours left, so every hour is equally likely). Payloads are encrypted for that one device and signed with the VAPID private key. A `404`/`410` from the push service means the subscription is dead, so it's deleted.
+- **Receiving**: the service worker (`public/sw.js`) shows the notification; tapping it opens New Entry with that question first.
+- **iPhone**: Web Push works only after Share → Add to Home Screen (iOS 16.4+), opened from the Home Screen icon.
+- **Check it**: Profile → "Send me one now", or `aws logs tail /aws/lambda/<SendPromptsFn name> --profile lane` for each hourly run's counts.
 
 ### How a photo gets saved
 
@@ -103,13 +114,27 @@ Sign in on the site with that email and temporary password, then choose a perman
    npx cdk bootstrap --profile lane
    ```
 
+5. Create the push (VAPID) key pair and store it in SSM Parameter Store (once per account; **the deploy fails until these exist**). In PowerShell, from the repo root:
+
+   ```powershell
+   cd backend
+   $k = npx.cmd web-push generate-vapid-keys --json | ConvertFrom-Json
+   cd ..
+   aws ssm put-parameter --name /lane/vapid/public --type String --value $k.publicKey --profile lane --region us-east-2
+   aws ssm put-parameter --name /lane/vapid/private --type SecureString --value $k.privateKey --profile lane --region us-east-2
+   Remove-Variable k
+   ```
+
+   The private key goes straight from the generator into an encrypted SecureString, so it never shows on screen or lands in a file, the repo or the CloudFormation template. Lambdas read it at run time. Don't regenerate it casually: every device's subscription is tied to the public key, so a new pair silently breaks all existing subscriptions (people would have to turn prompts off and on).
+
 ## Everyday loop
 
-Build the website first (from the repo root), so the deploy uploads the latest app:
+After `git pull`, always rebuild before deploying: the deploy uploads whatever is in `dist/` at that moment, and bundles the Lambdas from whatever is in `backend/node_modules`. From the repo root:
 
 ```powershell
-npm.cmd install      # once, or after dependencies change
-npm.cmd run build    # writes dist/
+npm.cmd install                      # front-end packages
+npm.cmd --prefix backend install     # backend packages (needed whenever backend/package.json changes)
+npm.cmd run build                    # writes dist/
 ```
 
 Then run these from `infra/`:
@@ -179,4 +204,4 @@ npm run typecheck
 
 ## Cost guardrails
 
-Lambda, API Gateway and a provisioned DynamoDB table at this scale sit inside the free tier. Before your first deploy, set a $1 zero-spend budget (credits excluded) and a $5 monthly budget in AWS Billing. Log groups keep 7 days of logs and are deleted with the stack. S3 storage is about $0.023 per GB-month (5 GB free for the first year on older accounts); a few hundred phone photos is well under $0.10/month. The entries table, user pool and media bucket are **kept** when you run `cdk destroy`, so your data survives; a fresh deploy then creates a new, empty table, and you delete the old one by hand in the DynamoDB console if you no longer need it.
+Lambda, API Gateway and a provisioned DynamoDB table at this scale sit inside the free tier. Before your first deploy, set a $1 zero-spend budget (credits excluded) and a $5 monthly budget in AWS Billing. Log groups keep 7 days of logs and are deleted with the stack. S3 storage is about $0.023 per GB-month (5 GB free for the first year on older accounts); a few hundred phone photos is well under $0.10/month. The hourly prompt schedule is about 744 invocations a month (EventBridge Scheduler includes 14 million free), the push index adds 1 read and 1 write unit (still under the 25 free), and standard SSM parameters are free. The entries table, user pool and media bucket are **kept** when you run `cdk destroy`, so your data survives; a fresh deploy then creates a new, empty table, and you delete the old one by hand in the DynamoDB console if you no longer need it.
