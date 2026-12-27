@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { entryGradient, localDay, useEntries, usePrefetchEntry, type EntrySummary } from '../api/entries';
+import LogoMark from './void/LogoMark';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -148,7 +149,7 @@ function AllDays() {
                     {entry.cover?.thumbUrl ? (
                       <img src={entry.cover.thumbUrl} alt="" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
                     ) : (
-                      <span className="absolute inset-0 flex items-center justify-center text-base">{entry.mood}</span>
+                      <LogoMark size={16} />
                     )}
                     {count > 1 && (
                       <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 rounded-full bg-black/60 text-[9px] leading-4 text-white/90">

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { ChevronLeft } from 'lucide-react';
 import { entryGradient, useDeleteEntry, useEntry, usePrefetchNearEnd, type MediaView } from '../api/entries';
+import LogoMark from './void/LogoMark';
 
 /**
  * Where each sentence sits on the page's six columns: where it starts, how
@@ -104,7 +105,7 @@ export default function PostDetailPage() {
         ) : coverThumb ? (
           <img src={coverThumb} alt="" className="absolute inset-0 w-full h-full object-cover" />
         ) : (
-          <span className="absolute inset-0 flex items-center justify-center text-6xl opacity-80">{post.mood}</span>
+          <LogoMark size={56} />
         )}
       </div>
 
@@ -114,11 +115,9 @@ export default function PostDetailPage() {
       >
         {post.title}
       </h1>
-      {(hero || coverThumb) && (
-        <span className="col-start-6 justify-self-end text-2xl opacity-80 surface" style={{ animationDelay: '200ms' }}>
-          {post.mood}
-        </span>
-      )}
+      <span className="col-start-2 col-span-5 label surface" style={{ animationDelay: '200ms' }}>
+        {post.mood}
+      </span>
 
       {blocks === null && (
         <div className="col-span-6 flex flex-col gap-3 mt-4" aria-busy="true">

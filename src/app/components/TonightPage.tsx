@@ -1,9 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence, m, type PanInfo } from 'motion/react';
+import LogoMark from './void/LogoMark';
 import { entryGradient, timeAgo, useEntries, usePrefetchEntry, type EntrySummary } from '../api/entries';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+/** How far (px) or how fast (px/s) a swipe has to go to drift. */
+const SWIPE_DISTANCE = 70;
+const SWIPE_SPEED = 450;
+
+// The memory leaves the way you pushed it, and the next one comes in from the other side.
+const card = {
+  enter: (dir: number) => ({ opacity: 0, x: dir * 60, filter: 'blur(8px)' }),
+  shown: { opacity: 1, x: 0, filter: 'blur(0px)' },
+  leave: (dir: number) => ({ opacity: 0, x: dir * -60, filter: 'blur(8px)' }),
+};
 
 /** A shuffled order of ids, so "drift to another" never repeats until it has shown them all. */
 function shuffle(ids: string[]) {
@@ -17,7 +28,7 @@ function shuffle(ids: string[]) {
 
 /**
  * Tonight: one memory at a time, floating in the void. Tap it to step into
- * its exhibit; drift to another when you're ready.
+ * its exhibit; swipe it aside to drift to another.
  */
 export default function TonightPage() {
   const navigate = useNavigate();
@@ -33,6 +44,33 @@ export default function TonightPage() {
 
   const [order, setOrder] = useState<string[]>([]);
   const [pos, setPos] = useState(0);
+  // 1 = drifting forward (swiped left), -1 = back (swiped right).
+  const [dir, setDir] = useState(1);
+  // A swipe ends with a pointer-up over the card; don't let it count as a tap.
+  const swiped = useRef(false);
+  const canDrift = order.length > 1;
+  const drift = (d: number) => {
+    if (!canDrift) return;
+    setDir(d);
+    setPos((p) => (p + d + order.length) % order.length);
+  };
+  const onDragEnd = (_: unknown, info: PanInfo) => {
+    const { x } = info.offset;
+    const v = info.velocity.x;
+    if (x < -SWIPE_DISTANCE || v < -SWIPE_SPEED) drift(1);
+    else if (x > SWIPE_DISTANCE || v > SWIPE_SPEED) drift(-1);
+  };
+
+  // Arrow keys drift too, for a keyboard or a computer.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return;
+      if (e.key === 'ArrowRight') drift(1);
+      if (e.key === 'ArrowLeft') drift(-1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   // Newly loaded entries join the end of the shuffle; deleted ones drop out.
   useEffect(() => {
     setOrder((prev) => {
@@ -76,56 +114,62 @@ export default function TonightPage() {
         {status === 'success' && !current && (
           <div className="text-center flex flex-col items-center gap-3 max-w-[16rem]">
             <p className="text-lg font-extralight">The museum is empty.</p>
-            <p className="text-sm text-white/60 leading-relaxed">Write tonight's entry and it becomes the first exhibit.</p>
+            <p className="text-sm text-white/60 leading-relaxed">Tap + to write tonight's entry, and it becomes the first exhibit.</p>
           </div>
         )}
 
-        <AnimatePresence mode="wait" initial={false}>
+        <AnimatePresence mode="wait" initial={false} custom={dir}>
           {current && (
             <m.button
               key={current.id}
-              onClick={() => navigate(`/post/${current.id}`)}
+              custom={dir}
+              variants={card}
+              initial="enter"
+              animate="shown"
+              exit="leave"
+              transition={{ duration: 0.5, ease: EASE }}
+              drag={canDrift ? 'x' : false}
+              dragSnapToOrigin
+              dragElastic={0.5}
+              onDragStart={() => {
+                swiped.current = true;
+              }}
+              onDragEnd={onDragEnd}
+              onPointerDown={() => {
+                swiped.current = false;
+              }}
+              onClick={() => {
+                if (!swiped.current) navigate(`/post/${current.id}`);
+              }}
               aria-label={`Open ${current.title}`}
-              initial={{ opacity: 0, y: 16, filter: 'blur(8px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: -16, filter: 'blur(8px)' }}
-              transition={{ duration: 0.6, ease: EASE }}
-              className="flex flex-col items-center gap-5"
+              className="flex flex-col items-center gap-5 touch-pan-y select-none"
             >
               <div
-                className="glow relative w-[min(250px,64vw)] aspect-[4/5] rounded-md overflow-hidden"
+                className="glow relative w-[min(250px,64vw)] aspect-[4/5] rounded-md overflow-hidden pointer-events-none"
                 style={{ background: entryGradient(current.id) }}
               >
                 {current.cover?.thumbUrl ? (
-                  <img src={current.cover.thumbUrl} alt="" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
+                  <img src={current.cover.thumbUrl} alt="" decoding="async" draggable={false} className="absolute inset-0 w-full h-full object-cover" />
                 ) : (
-                  <span className="absolute inset-0 flex items-center justify-center text-5xl opacity-80">{current.mood}</span>
+                  <LogoMark size={44} />
                 )}
               </div>
               <div className="flex flex-col items-center gap-1.5 text-center px-4">
                 <span className="text-xl font-light">{current.title}</span>
-                <span className="label">{timeAgo(current.createdAt)}</span>
+                <span className="label">
+                  {current.mood ? `${current.mood} · ` : ''}
+                  {timeAgo(current.createdAt)}
+                </span>
               </div>
             </m.button>
           )}
         </AnimatePresence>
       </div>
 
-      <div className="flex gap-2.5">
-        <button
-          onClick={() => setPos((p) => p + 1)}
-          disabled={order.length < 2}
-          className="glass flex-1 h-[50px] rounded-full text-sm tracking-wide disabled:opacity-40"
-        >
-          Drift to another
-        </button>
-        <button
-          onClick={() => navigate('/create')}
-          className="flex-1 h-[50px] rounded-full bg-white/85 text-[#111214] text-sm font-normal tracking-wide"
-        >
-          Write tonight
-        </button>
-      </div>
+      {/* A quiet hint instead of buttons: swipe, or tap + below to write. */}
+      <p className="label text-center h-4" aria-hidden={!canDrift}>
+        {canDrift ? 'Swipe to drift' : ''}
+      </p>
     </div>
   );
 }
