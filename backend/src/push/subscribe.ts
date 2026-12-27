@@ -19,8 +19,9 @@ export const handler = withErrors(async (event: APIGatewayProxyEventV2) => {
       TableName: tableName(),
       Key: { PK: userPk(userId), SK: sk },
       UpdateExpression:
-        'SET GSI1PK = :gsi, GSI1SK = :gsisk, endpoint = :endpoint, #keys = :keys, timeZone = :tz, createdAt = if_not_exists(createdAt, :now)',
-      ExpressionAttributeNames: { '#keys': 'keys' },
+        'SET GSI1PK = :gsi, GSI1SK = :gsisk, endpoint = :endpoint, #keys = :keys, #tz = :tz, createdAt = if_not_exists(createdAt, :now)',
+      // keys and timeZone are DynamoDB reserved words, so they go through #names.
+      ExpressionAttributeNames: { '#keys': 'keys', '#tz': 'timeZone' },
       ExpressionAttributeValues: {
         ':gsi': 'PUSH',
         ':gsisk': `${userId}#${sk.slice('PUSH#'.length)}`,

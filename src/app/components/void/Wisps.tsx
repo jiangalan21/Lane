@@ -13,10 +13,13 @@ interface Wisp {
 
 const PER_TAP = 12;
 const MAX_ALIVE = 60;
+/** Only things you can press give off light; empty space and text stay still. */
+const PRESSABLE = 'button, a[href], [role="button"], [role="switch"], [role="tab"]';
 
 /**
- * Wherever you tap, a few specks of light drift off and fade. One listener
- * on the document, so every button and link gets it without wiring each one.
+ * When you press a button, a few specks of light drift off and fade. One
+ * listener on the document, so every button and link gets it without wiring
+ * each one.
  * Off when the phone asks for reduced motion.
  */
 export default function Wisps() {
@@ -28,6 +31,8 @@ export default function Wisps() {
     if (reduce) return;
     const timers = new Set<number>();
     const onDown = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target.closest(PRESSABLE) : null;
+      if (!target || target.matches(':disabled, [aria-disabled="true"]')) return;
       const born: Wisp[] = Array.from({ length: PER_TAP }, () => {
         const angle = Math.random() * Math.PI * 2;
         const dist = 30 + Math.random() * 60;

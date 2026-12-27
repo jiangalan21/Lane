@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { ChevronLeft, X } from 'lucide-react';
 import { useCreateEntry } from '../api/entries';
+import { takeCaptures } from '../capture';
 import { CONTENT_TYPES, MAX_MEDIA, checkFile, contentTypeOf, uploadMedia, type MediaInput } from '../api/media';
 
 interface Picked {
@@ -48,9 +49,10 @@ export default function CreatePostPage() {
   pickedRef.current = picked;
   useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
 
-  const addFiles = (files: FileList | null) => {
+  const addFiles = (files: FileList | File[] | null) => {
     if (!files) return;
-    const room = MAX_MEDIA - picked.length;
+    const current = pickedRef.current;
+    const room = MAX_MEDIA - current.length;
     const errors: string[] = [];
     const next: Picked[] = [];
     for (const file of Array.from(files)) {
@@ -65,9 +67,16 @@ export default function CreatePostPage() {
           isVideo: CONTENT_TYPES[contentTypeOf(file)] === 'video',
         });
     }
-    setPicked([...picked, ...next]);
+    pickedRef.current = [...current, ...next];
+    setPicked(pickedRef.current);
     setFileError(errors[0] ?? null);
   };
+
+  // A photo taken from the + button lands here, even if it comes back after
+  // the page opened.
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
+  useEffect(() => takeCaptures((files) => addFilesRef.current(files)), []);
 
   const removeFile = (key: string) => {
     const p = picked.find((x) => x.key === key);
@@ -214,15 +223,13 @@ export default function CreatePostPage() {
         </div>
       ))}
 
-      <div className="grid grid-cols-[1fr_5.5rem] gap-2.5">
-        <div className="flex flex-col gap-2">
-          <label htmlFor="title" className="label">Name this memory</label>
-          <input id="title" type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Sunset from the roof" className={`${field} text-base`} />
-        </div>
-        <div className="flex flex-col gap-2">
-          <label htmlFor="mood" className="label">Mood</label>
-          <input id="mood" type="text" value={mood} onChange={(e) => setMood(e.target.value)} placeholder="🌙" maxLength={8} className={`${field} text-2xl text-center py-3`} />
-        </div>
+      <div className="flex flex-col gap-2">
+        <label htmlFor="title" className="label">Name this memory</label>
+        <input id="title" type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Sunset from the roof" className={`${field} text-base`} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <label htmlFor="mood" className="label">Tonight's mood, in a word</label>
+        <input id="mood" type="text" value={mood} onChange={(e) => setMood(e.target.value)} placeholder="Calm, restless, grateful…" maxLength={30} autoCapitalize="none" className={`${field} text-base`} />
       </div>
 
       <button

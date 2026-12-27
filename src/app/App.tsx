@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router';
 import { useEffect, type ReactNode } from 'react';
-import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react';
+import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from 'motion/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './api/entries';
 import TonightPage from './components/TonightPage';
@@ -80,9 +80,9 @@ export default function App() {
     // The query cache lives above the routes, so loaded entries survive
     // moving between tabs and exhibits.
     <QueryClientProvider client={queryClient}>
-      {/* LazyMotion loads only the animation features used, keeping the bundle small. */}
+      {/* LazyMotion loads only the animation features used; domMax adds drag, for swiping on Tonight. */}
       {/* MotionConfig respects the phone's "reduce motion" setting everywhere. */}
-      <LazyMotion features={domAnimation} strict>
+      <LazyMotion features={domMax} strict>
         <MotionConfig reducedMotion="user">
           <BrowserRouter>
             <AppContent />

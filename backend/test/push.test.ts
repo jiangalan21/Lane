@@ -109,6 +109,18 @@ describe('POST /push/subscriptions', () => {
     expect(u.UpdateExpression).not.toContain('lastSentOn');
   });
 
+  it('never names a DynamoDB reserved word bare in the update', async () => {
+    // The mock accepts anything, so check the words ourselves. timeZone and
+    // keys are reserved; the real table rejected a bare timeZone (Dec 26).
+    ddb.on(UpdateCommand).resolves({});
+    await call(subscribe, event({ body: JSON.stringify({ ...sub, timeZone: 'America/Los_Angeles' }) }));
+    const u = ddb.commandCalls(UpdateCommand)[0].args[0].input;
+    const bare = (u.UpdateExpression ?? '').match(/(?<![#:\w])[A-Za-z]\w*(?= =)/g) ?? [];
+    expect(bare.map((w) => w.toUpperCase())).not.toContain('TIMEZONE');
+    expect(bare.map((w) => w.toUpperCase())).not.toContain('KEYS');
+    expect(u.ExpressionAttributeNames).toMatchObject({ '#tz': 'timeZone', '#keys': 'keys' });
+  });
+
   it('falls back to UTC for an unknown time zone', async () => {
     ddb.on(UpdateCommand).resolves({});
     const res = await call(subscribe, event({ body: JSON.stringify({ ...sub, timeZone: 'Mars/Olympus' }) }));
