@@ -88,4 +88,3 @@ export async function refreshSubscription() {
   if (sub) await saveSubscription(sub);
 }
 
-export const sendTestPrompt = () => api<{ sent: number; removed: number }>('/push/test', { method: 'POST' });
