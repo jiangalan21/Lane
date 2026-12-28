@@ -1,0 +1,77 @@
+# Checks every pull request, and deploys LaneStack when main changes.
+# AWS access comes from OIDC: GitHub gives this run a signed token, AWS swaps
+# it for temporary credentials of lane-github-deploy (see infra/lib/lane-stack.ts).
+# Nothing secret is stored in GitHub.
+name: Check and deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+            infra/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: backend
+      - run: npm ci
+        working-directory: infra
+      - name: Backend tests
+        run: npm test
+        working-directory: backend
+      - name: Type-check infra
+        run: npx tsc --noEmit
+        working-directory: infra
+      - name: Build the app
+        run: npm run build
+
+  deploy:
+    needs: check
+    # Only main deploys, and only once the role's ARN is saved as a repo variable.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    # One deploy at a time; a newer push waits rather than racing the last one.
+    concurrency:
+      group: deploy-lane
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # lets this job ask GitHub for the OIDC token
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+            infra/package-lock.json
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-2
+      - run: npm ci
+      - run: npm ci
+        working-directory: backend
+      - run: npm ci
+        working-directory: infra
+      - run: npm run build
+      - name: cdk deploy
+        run: npx cdk deploy LaneStack --require-approval never
+        working-directory: infra

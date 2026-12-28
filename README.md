@@ -25,11 +25,11 @@ Once a day, at a moment you can't predict, Lane sends a quiet prompt to write an
 **Capture without leaving the moment.**
 An entry takes seconds: a title, how you're feeling, a photo or a short video, and answers to a couple of guided prompts. Lane collects enough detail to bring a memory back to life without pulling you out of it.
 
-**A library of your own story.**
-Every entry lands in a personal, chronological library of your days. It's searchable, organized and private, a running record of your journey that reads like a diary rather than a timeline.
+**A museum of your own story.**
+Every entry becomes its own exhibit: the photo, the title, and your words laid out with room to breathe. The Collection shows every day you kept, month by month, like a photo library.
 
 **Reflection, on its own schedule.**
-Lane brings past entries back to you when you aren't expecting them, so the small moments get a second life.
+Tonight shows one past memory at a time, picked at random. Swipe to drift to another, so the small moments get a second life.
 
 ## Principles
 
@@ -39,7 +39,7 @@ Lane brings past entries back to you when you aren't expecting them, so the smal
 
 ## Architecture
 
-Lane is designed as a serverless mobile app on AWS:
+Lane is a serverless app on AWS, installed on your phone as a progressive web app:
 
 | Layer | Service |
 | --- | --- |
@@ -49,9 +49,10 @@ Lane is designed as a serverless mobile app on AWS:
 | Entries | Amazon DynamoDB |
 | Photos and video | Amazon S3, uploaded directly from the phone with presigned URLs and served through CloudFront |
 | Spontaneous prompts | Amazon EventBridge Scheduler and Lambda, delivered as push notifications |
-| Infrastructure | AWS CDK |
+| Infrastructure | AWS CDK, deployed from GitHub Actions with OIDC (no stored keys) |
+| Monitoring | CloudWatch alarms and a monthly budget, emailed through SNS |
 
-**Status:** the front end is complete; the AWS backend is in active development.
+**Status:** live as a personal app: sign-in, entries with photos and video, daily prompts by push, and automatic deploys from `main`. How it's built, deployed and run: [infra/README.md](infra/README.md).
 
 ## Running locally
 
