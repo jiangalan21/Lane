@@ -246,14 +246,11 @@ export class LaneStack extends cdk.Stack {
     };
     const subscribePush = fn('SubscribePushFn', 'push/subscribe.ts', { TABLE_NAME: entries.tableName });
     const unsubscribePush = fn('UnsubscribePushFn', 'push/unsubscribe.ts', { TABLE_NAME: entries.tableName });
-    const testPush = fn('TestPushFn', 'push/test.ts', pushEnv);
     const sendPrompts = fn('SendPromptsFn', 'push/send-prompts.ts', pushEnv, cdk.Duration.minutes(1));
 
     entries.grant(subscribePush, 'dynamodb:UpdateItem');
     entries.grant(unsubscribePush, 'dynamodb:DeleteItem');
-    entries.grant(testPush, 'dynamodb:Query', 'dynamodb:DeleteItem');
     entries.grant(sendPrompts, 'dynamodb:Query', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem');
-    allowVapidKey(testPush);
     allowVapidKey(sendPrompts);
 
     // Every hour, EventBridge Scheduler invokes the sender. Each subscription
@@ -305,7 +302,6 @@ export class LaneStack extends cdk.Stack {
     route('/uploads', apigwv2.HttpMethod.POST, createUpload);
     route('/push/subscriptions', apigwv2.HttpMethod.POST, subscribePush);
     route('/push/subscriptions', apigwv2.HttpMethod.DELETE, unsubscribePush);
-    route('/push/test', apigwv2.HttpMethod.POST, testPush);
 
     // Cap traffic so a bug or an abusive client can't run up the bill.
     const stage = api.defaultStage?.node.defaultChild as apigwv2.CfnStage;

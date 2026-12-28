@@ -4,7 +4,6 @@ import {
   enablePrompts,
   getPushState,
   refreshSubscription,
-  sendTestPrompt,
   type PushState,
 } from '../push/push';
 
@@ -78,20 +77,6 @@ export default function PromptSettings() {
 
       {blocked && <p className="mt-3 text-xs leading-relaxed text-white/60">{messages[state]}</p>}
 
-      {on && (
-        <button
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              const r = await sendTestPrompt();
-              return r.sent > 0 ? 'Sent. It should arrive in a few seconds.' : 'No device could be reached.';
-            })
-          }
-          className="mt-2 -ml-1 px-1 h-9 text-xs tracking-wide text-white/80 underline-offset-4 hover:underline disabled:opacity-40"
-        >
-          Send me one now
-        </button>
-      )}
       {note && (
         <p className="mt-1 text-xs text-white/70" role="status">
           {note}

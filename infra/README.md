@@ -31,7 +31,6 @@ Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 | `DELETE /entries/{id}` | `DeleteEntryFn` | `DeleteItem`, S3 `DeleteObject` | `204`, and the entry's files are deleted |
 | `POST /push/subscriptions` | `SubscribePushFn` | `UpdateItem` | `201`: saves this device's push subscription and time zone |
 | `DELETE /push/subscriptions` | `UnsubscribePushFn` | `DeleteItem` | `204`: send `{ endpoint }` |
-| `POST /push/test` | `TestPushFn` | `Query`, `DeleteItem`, SSM `GetParameter` | `200` + `{ sent, removed }`: a prompt to all your devices now |
 | `GET /hello` | `HelloFn` | none | `200` |
 
 S3 permissions only cover the `users/*` folder.

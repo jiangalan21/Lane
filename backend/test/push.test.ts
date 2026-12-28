@@ -16,7 +16,6 @@ const { WebPushError } = (await import('web-push')) as unknown as { WebPushError
 
 const { handler: subscribe } = await import('../src/push/subscribe.js');
 const { handler: unsubscribe } = await import('../src/push/unsubscribe.js');
-const { handler: test } = await import('../src/push/test.js');
 const { handler: sendPrompts } = await import('../src/push/send-prompts.js');
 const { localTime, pushSk, shouldSend } = await import('../src/lib/push.js');
 const { anonymous, call, event } = await import('./helpers.js');
@@ -151,29 +150,6 @@ describe('DELETE /push/subscriptions', () => {
   });
 });
 
-describe('POST /push/test', () => {
-  it('sends to each device and cleans up dead ones', async () => {
-    const dead = item({ endpoint: 'https://fcm.googleapis.com/fcm/send/dead', SK: 'PUSH#dead' });
-    ddb.on(QueryCommand).resolves({ Items: [item(), dead] });
-    ddb.on(DeleteCommand).resolves({});
-    sendNotification.mockResolvedValueOnce({}).mockRejectedValueOnce(new WebPushError(410));
-
-    const res = await call(test, event());
-    expect(res).toEqual({ status: 200, body: { sent: 1, removed: 1 } });
-    const [target, payload, options] = sendNotification.mock.calls[0];
-    expect(target).toMatchObject({ endpoint: sub.endpoint, keys: sub.keys });
-    expect(JSON.parse(payload)).toMatchObject({ title: 'Lane', url: expect.stringMatching(/^\/create\?prompt=/) });
-    expect(options.vapidDetails).toEqual({ subject: 'https://lane.example', publicKey: 'public-key', privateKey: 'private-key' });
-    expect(ssm.commandCalls(GetParameterCommand)[0].args[0].input).toEqual({ Name: '/lane/vapid/private', WithDecryption: true });
-    expect(ddb.commandCalls(DeleteCommand)[0].args[0].input.Key).toEqual({ PK: 'USER#dev', SK: 'PUSH#dead' });
-  });
-
-  it('says so when no device is subscribed', async () => {
-    ddb.on(QueryCommand).resolves({ Items: [] });
-    expect((await call(test, event())).status).toBe(404);
-  });
-});
-
 describe('hourly sender', () => {
   it('sends to due subscriptions, records the day, and keeps going after a failure', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-24T04:30:00Z'), toFake: ['Date'] }); // 20:30 LA: last hour
@@ -192,6 +168,27 @@ describe('hourly sender', () => {
       const u = ddb.commandCalls(UpdateCommand)[0].args[0].input;
       expect(u.Key?.SK).toBe(fresh.SK);
       expect(u.ExpressionAttributeValues).toEqual({ ':d': '2026-12-23' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('signs each push with the VAPID key and drops devices that are gone', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T04:30:00Z'), toFake: ['Date'] }); // 20:30 LA: last hour
+    try {
+      const dead = item({ endpoint: 'https://fcm.googleapis.com/fcm/send/dead', SK: 'PUSH#dead' });
+      ddb.on(QueryCommand).resolves({ Items: [item(), dead] });
+      ddb.on(UpdateCommand).resolves({});
+      ddb.on(DeleteCommand).resolves({});
+      sendNotification.mockResolvedValueOnce({}).mockRejectedValueOnce(new WebPushError(410));
+
+      const counts = await sendPrompts();
+      expect(counts).toMatchObject({ sent: 1, removed: 1 });
+      const [target, payload, options] = sendNotification.mock.calls[0];
+      expect(target).toMatchObject({ endpoint: sub.endpoint, keys: sub.keys });
+      expect(JSON.parse(payload)).toMatchObject({ title: 'Lane', url: expect.stringMatching(/^\/create\?prompt=/) });
+      expect(options.vapidDetails).toEqual({ subject: 'https://lane.example', publicKey: 'public-key', privateKey: 'private-key' });
+      expect(ddb.commandCalls(DeleteCommand)[0].args[0].input.Key).toEqual({ PK: 'USER#dev', SK: 'PUSH#dead' });
     } finally {
       vi.useRealTimers();
     }
