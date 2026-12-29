@@ -18,12 +18,21 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as budgets from 'aws-cdk-lib/aws-budgets';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
+import * as sns from 'aws-cdk-lib/aws-sns';
 import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const backendDir = path.join(here, '..', '..', 'backend');
 const backendSrc = path.join(backendDir, 'src');
 const siteDist = path.join(here, '..', '..', 'dist');
+/** The only repo and branch allowed to deploy from GitHub Actions. */
+const GITHUB_REPO = 'jiangalan21/Lane';
+const DEPLOY_BRANCH = 'main';
+/** Monthly spend (USD) that triggers a budget alert. */
+const MONTHLY_BUDGET = 5;
 
 export class LaneStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -345,11 +354,108 @@ export class LaneStack extends cdk.Stack {
       );
     }
 
+    // ---- Alerts: one topic for alarms and the budget. Subscribe your email to
+    // it once from your PC (see the README), so the address never lands in
+    // this public repo. CloudFormation leaves subscriptions it didn't make alone.
+    const alerts = new sns.Topic(this, 'AlertsTopic', { displayName: 'Lane alerts' });
+    alerts.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal('budgets.amazonaws.com')],
+        actions: ['sns:Publish'],
+        resources: [alerts.topicArn],
+        conditions: { StringEquals: { 'aws:SourceAccount': this.account } },
+      }),
+    );
+    const alarm = (id: string, metric: cloudwatch.IMetric, description: string) => {
+      const a = new cloudwatch.Alarm(this, id, {
+        metric,
+        threshold: 1,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        // No data means nothing ran, which is healthy for a quiet diary.
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        alarmDescription: description,
+      });
+      a.addAlarmAction(new cwActions.SnsAction(alerts));
+      a.addOkAction(new cwActions.SnsAction(alerts));
+    };
+    const fiveMinutes = cdk.Duration.minutes(5);
+    // Three alarms stay inside CloudWatch's 10 free ones. The Lambda metrics
+    // are account-wide (no function dimension), which in a Lane-only account
+    // means "any Lane function".
+    alarm(
+      'LambdaErrorsAlarm',
+      new cloudwatch.Metric({ namespace: 'AWS/Lambda', metricName: 'Errors', statistic: 'Sum', period: fiveMinutes }),
+      'A Lane Lambda threw an error. Check its CloudWatch logs.',
+    );
+    alarm(
+      'LambdaThrottlesAlarm',
+      new cloudwatch.Metric({ namespace: 'AWS/Lambda', metricName: 'Throttles', statistic: 'Sum', period: fiveMinutes }),
+      'Lambda turned requests away: the account hit its concurrency limit.',
+    );
+    alarm(
+      'Api5xxAlarm',
+      api.metricServerError({ statistic: 'Sum', period: fiveMinutes }),
+      'The API returned a 5xx (a server error, not a bad request).',
+    );
+
+    // A monthly cost budget: alert at 80% of real spend, and when the
+    // forecast says the month will go over.
+    new budgets.CfnBudget(this, 'MonthlyBudget', {
+      budget: {
+        budgetName: 'lane-monthly',
+        budgetType: 'COST',
+        timeUnit: 'MONTHLY',
+        budgetLimit: { amount: MONTHLY_BUDGET, unit: 'USD' },
+      },
+      notificationsWithSubscribers: [
+        { type: 'ACTUAL', threshold: 80 },
+        { type: 'FORECASTED', threshold: 100 },
+      ].map(({ type, threshold }) => ({
+        notification: {
+          notificationType: type,
+          comparisonOperator: 'GREATER_THAN',
+          threshold,
+          thresholdType: 'PERCENTAGE',
+        },
+        subscribers: [{ subscriptionType: 'SNS', address: alerts.topicArn }],
+      })),
+    });
+
+    // ---- Deploys from GitHub Actions, with no AWS keys stored in GitHub.
+    // GitHub signs a short-lived OIDC token for each workflow run; AWS trusts
+    // that token only for pushes to main of this repo, and swaps it for
+    // temporary credentials of this role. The role can do one thing: assume
+    // the roles `cdk bootstrap` made, exactly what `cdk deploy` on your PC uses.
+    const github = new iam.OidcProviderNative(this, 'GitHubOidc', {
+      url: 'https://token.actions.githubusercontent.com',
+      clientIds: ['sts.amazonaws.com'],
+    });
+    const deployRole = new iam.Role(this, 'GitHubDeployRole', {
+      roleName: 'lane-github-deploy',
+      description: `Deploys LaneStack from ${GITHUB_REPO}@${DEPLOY_BRANCH}`,
+      maxSessionDuration: cdk.Duration.hours(1),
+      assumedBy: new iam.WebIdentityPrincipal(github.oidcProviderArn, {
+        StringEquals: {
+          'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
+          'token.actions.githubusercontent.com:sub': `repo:${GITHUB_REPO}:ref:refs/heads/${DEPLOY_BRANCH}`,
+        },
+      }),
+    });
+    deployRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['sts:AssumeRole'],
+        resources: [`arn:aws:iam::${this.account}:role/cdk-hnb659fds-*-${this.account}-${this.region}`],
+      }),
+    );
+
     new cdk.CfnOutput(this, 'SiteUrl', { value: siteUrl });
     new cdk.CfnOutput(this, 'ApiUrl', { value: api.apiEndpoint });
     new cdk.CfnOutput(this, 'EntriesTableName', { value: entries.tableName });
     new cdk.CfnOutput(this, 'MediaBucketName', { value: media.bucketName });
     new cdk.CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
     new cdk.CfnOutput(this, 'UserPoolClientId', { value: userPoolClient.userPoolClientId });
+    new cdk.CfnOutput(this, 'AlertsTopicArn', { value: alerts.topicArn });
+    new cdk.CfnOutput(this, 'GitHubDeployRoleArn', { value: deployRole.roleArn });
   }
 }

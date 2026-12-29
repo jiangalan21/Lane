@@ -18,6 +18,10 @@ Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 | `MediaBucket` | Private S3 bucket for photos and videos, under `users/<sub>/<mediaId>/`. Versioned (deleted files are kept 30 days), unsaved uploads deleted after a day. Kept if the stack is destroyed |
 | `CreateUploadFn` | Hands out presigned POST forms so the browser uploads straight to S3 |
 | `config.json` | Written next to `index.html` on every deploy with the live `ApiUrl`, so the app always calls the right API |
+| `AlertsTopic` | SNS topic for alarms and the budget (`AlertsTopicArn` output). You subscribe your email once; see [Alerts](#alerts) |
+| Alarms | Any Lambda error, any Lambda throttle, any API 5xx, each in a 5-minute window. They email when they fire and again when they clear |
+| `lane-monthly` budget | $5 a month: emails at 80% of real spend, and when the forecast says the month will go over |
+| `GitHubOidc` + `lane-github-deploy` | Lets GitHub Actions deploy from `main` with no stored AWS keys; see [Deploys from GitHub](#deploys-from-github) |
 
 ### Routes
 
@@ -66,7 +70,7 @@ Each Lambda reads your user id from the verified token's `sub` claim, never from
 - **Sending**: EventBridge Scheduler runs `SendPromptsFn` at minute 7 of every hour. It reads the push index and, for each device, sends at most one prompt per local day at a random hour between 9:00 and 21:00 (at each hour the chance is 1 / hours left, so every hour is equally likely). Payloads are encrypted for that one device and signed with the VAPID private key. A `404`/`410` from the push service means the subscription is dead, so it's deleted.
 - **Receiving**: the service worker (`public/sw.js`) shows the notification; tapping it opens New Entry with that question first.
 - **iPhone**: Web Push works only after Share → Add to Home Screen (iOS 16.4+), opened from the Home Screen icon.
-- **Check it**: Profile → "Send me one now", or `aws logs tail /aws/lambda/<SendPromptsFn name> --profile lane` for each hourly run's counts.
+- **Check it**: `aws logs tail /aws/lambda/<SendPromptsFn name> --profile lane` for each hourly run's counts.
 
 ### How a photo gets saved
 
@@ -145,6 +149,30 @@ npx cdk deploy --profile lane     # deploy; prints SiteUrl and ApiUrl at the end
 npx cdk destroy --profile lane    # tear the stack down
 ```
 
+## Deploys from GitHub
+
+`.github/workflows/deploy.yml` runs on every pull request (backend tests, infra type-check, app build) and, on every push to `main`, also runs `cdk deploy`. So after this is set up, merging a PR deploys it.
+
+How it signs in without keys: GitHub gives each run a signed OIDC token that says which repo and branch it is. AWS trusts GitHub's token issuer (`GitHubOidc`), and `lane-github-deploy` accepts only tokens for `repo:jiangalan21/Lane:ref:refs/heads/main`. A fork, another branch or a pull request can't use it. The role can only assume the roles `cdk bootstrap` made, which is what `cdk deploy` on your PC uses, and its credentials last an hour.
+
+One-time setup, after the first deploy that includes it (from your PC, as usual):
+
+1. Copy the `GitHubDeployRoleArn` output (`arn:aws:iam::<account>:role/lane-github-deploy`).
+2. On GitHub: repo **Settings → Secrets and variables → Actions → Variables → New repository variable**, name `AWS_DEPLOY_ROLE_ARN`, value the ARN. It isn't a secret (an ARN grants nothing by itself), so it's a variable.
+
+Until that variable exists the deploy job is skipped and only the checks run. You can still deploy from your PC any time; both use the same stack.
+
+## Alerts
+
+Subscribe your email to the alerts topic once (AWS sends a confirmation email; click the link):
+
+```powershell
+aws sns subscribe --profile lane --region us-east-2 `
+  --topic-arn <AlertsTopicArn> --protocol email --notification-endpoint you@example.com
+```
+
+The address stays in AWS, not in this public repo, and CloudFormation leaves the subscription alone on later deploys. The Lambda alarms count every function in the account, which here means Lane's.
+
 ## Run the app locally against the live API
 
 Copy `.env.example` to `.env.local`, fill in `VITE_API_URL`, `VITE_USER_POOL_ID` and `VITE_USER_POOL_CLIENT_ID` from the stack outputs, then `npm.cmd run dev` and open http://localhost:5173. Production builds ignore `.env.local`.
@@ -203,4 +231,4 @@ npm run typecheck
 
 ## Cost guardrails
 
-Lambda, API Gateway and a provisioned DynamoDB table at this scale sit inside the free tier. Before your first deploy, set a $1 zero-spend budget (credits excluded) and a $5 monthly budget in AWS Billing. Log groups keep 7 days of logs and are deleted with the stack. S3 storage is about $0.023 per GB-month (5 GB free for the first year on older accounts); a few hundred phone photos is well under $0.10/month. The hourly prompt schedule is about 744 invocations a month (EventBridge Scheduler includes 14 million free), the push index adds 1 read and 1 write unit (still under the 25 free), and standard SSM parameters are free. The entries table, user pool and media bucket are **kept** when you run `cdk destroy`, so your data survives; a fresh deploy then creates a new, empty table, and you delete the old one by hand in the DynamoDB console if you no longer need it.
+Lambda, API Gateway and a provisioned DynamoDB table at this scale sit inside the free tier. The stack creates a $5 monthly budget that emails through the alerts topic; a $1 zero-spend budget (credits excluded) in AWS Billing is still a good extra. CloudWatch includes 10 free alarms and the stack uses 3. Log groups keep 7 days of logs and are deleted with the stack. S3 storage is about $0.023 per GB-month (5 GB free for the first year on older accounts); a few hundred phone photos is well under $0.10/month. The hourly prompt schedule is about 744 invocations a month (EventBridge Scheduler includes 14 million free), the push index adds 1 read and 1 write unit (still under the 25 free), and standard SSM parameters are free. The entries table, user pool and media bucket are **kept** when you run `cdk destroy`, so your data survives; a fresh deploy then creates a new, empty table, and you delete the old one by hand in the DynamoDB console if you no longer need it.
