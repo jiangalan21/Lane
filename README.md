@@ -9,7 +9,17 @@
   A private diary that finds you in the moment, so you can find the moment again later.
 </p>
 
+<p align="center"><strong><a href="https://d3nk3nft0zyqdc.cloudfront.net">Try Lane</a></strong> · free · works best on your phone</p>
+
 ---
+
+## Try it
+
+1. Open **[Lane](https://d3nk3nft0zyqdc.cloudfront.net)** on your phone and create an account (you'll get a 6-digit code by email).
+2. Add it to your Home Screen: on iPhone, tap Share → **Add to Home Screen**. On Android, tap the menu (⋮) → **Install app**.
+3. Open Lane from your Home Screen and turn on **Daily prompt** in Profile. On iPhone, prompts only work from the Home Screen app.
+
+Ideas or bugs? Use **Send feedback** on the Profile page.
 
 ## Why Lane
 
@@ -36,6 +46,30 @@ Tonight shows one past memory at a time, picked at random. Swipe to drift to ano
 - **Private by default.** There are no followers, likes or public profiles. Your entries are yours alone.
 - **Present over performative.** Lane is designed to give you time back, not take it.
 - **Detail worth revisiting.** Each memory keeps enough texture (mood, media and your own words) to be worth reliving.
+
+## Where Lane is going
+
+These are ideas, not promises, and they'll change as people use it.
+
+**Next features**
+- **Special days.** Mark anniversaries, birthdays and events on the calendar, recurring every year.
+- **Lane Wrapped.** A yearly, lighthearted recap in the spirit of Spotify Wrapped: an AI read of your entries that gives you a Lane-specific superlative and a few stats about your year.
+- **Daily streaks.** Count the days you answered that day's prompt.
+- **Calendar-aware prompts.** Connect Google Calendar so the daily prompt avoids your meetings, and optionally offers a short entry right after an event.
+- **Photo-optional entries.** A more traditional journal page with a free-writing space, for the days without a picture.
+- **Albums** in the Collection, and a native iPhone app.
+
+**The bigger picture.** Lane started as a counterweight to a work-hard life: a space for reflection at the end of the day. Long term, I'd like it to grow into a *minimalist* social space within my brand, BURNOUT: a virtual museum where each person builds rooms that reflect who they are, with private reflection always at the core and sharing as an optional second layer. It could connect with a desktop project I'm exploring, identity spaces built around the music playlists people make.
+
+**A note on pen and paper.** If you already journal by hand, Lane isn't trying to replace that. A handwritten journal is its own art form: it's original, offline, and the only copy of those thoughts. Lane is for the moments you want to capture with a photo before they pass.
+
+## Privacy
+
+- Your entries, photos and videos are visible only to your account in the app. Nobody else can browse them, and there's nothing public.
+- They're stored on AWS (DynamoDB and S3), encrypted at rest and sent over HTTPS. Photos are only reachable through short-lived signed links.
+- Lane is **not end-to-end encrypted**. As the person running it, I could technically access the database, but I don't read entries. Don't store anything you couldn't risk someone seeing.
+- **Delete account** on the Profile page permanently erases your entries, every copy of your photos and videos, your prompt subscriptions, and your account.
+- No ads, no tracking, and no selling of data. Feedback you send includes your account id so I can follow up on bugs.
 
 ## Architecture
 

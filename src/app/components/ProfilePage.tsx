@@ -1,5 +1,7 @@
 import { useNavigate } from 'react-router';
 import PromptSettings from './PromptSettings';
+import FeedbackCard from './FeedbackCard';
+import DeleteAccount from './DeleteAccount';
 import { queryClient, useEntries } from '../api/entries';
 import { signOut } from '../auth/session';
 import { disablePrompts } from '../push/push';
@@ -38,13 +40,21 @@ export default function ProfilePage() {
 
       <div className="glass rounded-[18px] overflow-hidden">
         <PromptSettings />
-        <div className="h-px bg-white/[0.06] mx-[18px]" />
+      </div>
+
+      <div className="glass rounded-[18px] overflow-hidden">
+        <FeedbackCard />
+      </div>
+
+      <div className="glass rounded-[18px] overflow-hidden">
         <button
           onClick={() => void onSignOut()}
           className="w-full min-h-14 px-[18px] text-left text-sm text-white/60 hover:text-white transition-colors"
         >
           Sign out
         </button>
+        <div className="h-px bg-white/[0.06] mx-[18px]" />
+        <DeleteAccount />
       </div>
     </div>
   );

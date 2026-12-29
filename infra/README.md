@@ -8,12 +8,12 @@ Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 
 | Piece | What it is |
 | --- | --- |
-| `EntriesTable` | DynamoDB table, `PK = USER#<userId>`, `SK = ENTRY#<ulid>`, provisioned at 5 read / 5 write units (always free). Kept if the stack is destroyed |
+| `EntriesTable` | DynamoDB table, `PK = USER#<userId>`, `SK = ENTRY#<ulid>`, provisioned at 20 read / 20 write units, plus 5 / 5 for the push index: exactly the 25 / 25 that are always free. Kept if the stack is destroyed |
 | Entry Lambdas | One Node 22 function per route, each allowed exactly one table action |
 | `HelloFn` | The Day 1 test function |
-| `UserPool` + `WebClient` | Cognito sign-in by email. Self sign-up is off, so only accounts you create can sign in. Kept if the stack is destroyed |
+| `UserPool` + `WebClient` | Cognito sign-in by email. Anyone can sign up; Cognito emails a 6-digit code to confirm the address. Kept if the stack is destroyed |
 | `CognitoAuthorizer` | JWT authorizer on every `/entries` route: API Gateway rejects a missing, expired or forged token with `401` before any Lambda runs |
-| `LaneApi` | API Gateway HTTP API, throttled to 10 requests/second |
+| `LaneApi` | API Gateway HTTP API, throttled to 50 requests/second (bursts of 100) |
 | `SiteBucket` + `SiteDistribution` | The built React app in a private S3 bucket, served over HTTPS by CloudFront (`SiteUrl` output). Unknown paths fall back to `index.html` so links like `/post/<id>` work |
 | `MediaBucket` | Private S3 bucket for photos and videos, under `users/<sub>/<mediaId>/`. Versioned (deleted files are kept 30 days), unsaved uploads deleted after a day. Kept if the stack is destroyed |
 | `CreateUploadFn` | Hands out presigned POST forms so the browser uploads straight to S3 |
@@ -35,6 +35,8 @@ Region: `us-east-2` (Ohio), the Region your AWS project was created in.
 | `DELETE /entries/{id}` | `DeleteEntryFn` | `DeleteItem`, S3 `DeleteObject` | `204`, and the entry's files are deleted |
 | `POST /push/subscriptions` | `SubscribePushFn` | `UpdateItem` | `201`: saves this device's push subscription and time zone |
 | `DELETE /push/subscriptions` | `UnsubscribePushFn` | `DeleteItem` | `204`: send `{ endpoint }` |
+| `POST /feedback` | `CreateFeedbackFn` | `PutItem`, SNS `Publish` | `201`: saves `{ message }` (up to 2,000 characters) under `PK = FEEDBACK` and emails it through the alerts topic |
+| `DELETE /account` | `DeleteAccountFn` | `Query`, `BatchWriteItem`, S3 `ListBucketVersions` + `DeleteObject(Version)` on `users/*`, Cognito `AdminDeleteUser` | `200`: erases the caller's items, every version of their files, then their sign-in |
 | `GET /hello` | `HelloFn` | none | `200` |
 
 S3 permissions only cover the `users/*` folder.
@@ -82,7 +84,16 @@ Each Lambda reads your user id from the verified token's `sub` claim, never from
 
 ## Accounts
 
-Self sign-up is off. Create an account (Cognito emails a temporary password, valid 7 days):
+People sign up in the app: email and password, then the 6-digit code Cognito emails them. **Cognito's built-in email sender allows only 50 emails a day** for the whole account (sign-up codes and password resets together). Past that, sign-ups fail with "Couldn't send the email right now" until the next day. To lift it, verify a sender in Amazon SES, request SES production access (a short form; sandbox SES can only email verified addresses), and point the user pool at SES.
+
+To read feedback: it arrives by email (once you've subscribed to the alerts topic), and every message is also in the table:
+
+```powershell
+aws dynamodb query --profile lane --table-name <EntriesTableName> `
+  --key-condition-expression "PK = :p" --expression-attribute-values '{\":p\":{\"S\":\"FEEDBACK\"}}'
+```
+
+You can still create an account yourself (Cognito emails a temporary password, valid 7 days):
 
 ```powershell
 aws cognito-idp admin-create-user --profile lane `

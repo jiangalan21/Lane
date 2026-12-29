@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AnimatePresence, m, type PanInfo } from 'motion/react';
 import LogoMark from './void/LogoMark';
+import InstallGuide from './InstallGuide';
 import { entryGradient, timeAgo, useEntries, usePrefetchEntry, type EntrySummary } from '../api/entries';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -98,6 +99,8 @@ export default function TonightPage() {
         </div>
         <img src="/logo-light.png" alt="Lane" className="w-[26px] h-[26px] opacity-80 mt-1.5" />
       </header>
+
+      <InstallGuide dismissible />
 
       <div className="flex-1 flex items-center justify-center">
         {status === 'pending' && <div className="w-[250px] aspect-[4/5] rounded-md bg-white/5 animate-pulse" aria-busy="true" />}
