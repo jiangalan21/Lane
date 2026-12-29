@@ -14,20 +14,40 @@ const messages: Record<Exclude<PushState, 'on' | 'off'>, string> = {
   denied: 'Notifications are blocked for Lane. Allow them in your browser or phone settings, then come back.',
 };
 
+/** The last state this device saw, so the switch opens where it was left. */
+const REMEMBERED = 'lane.push-state';
+const remembered = (): PushState | null => {
+  const s = localStorage.getItem(REMEMBERED);
+  return s === 'on' || s === 'off' ? s : null;
+};
+
 /** "Daily prompt" card: one notification a day, at a random time. */
 export default function PromptSettings() {
-  const [state, setState] = useState<PushState | null>(null);
+  // Start from what this device last saw, so a switch that's on is drawn on
+  // straight away instead of sliding from off while the browser is asked.
+  const [state, setStateRaw] = useState<PushState | null>(remembered);
+  const [checked, setChecked] = useState(false);
+  // The knob only slides for a change you made, never for the first check.
+  const [animate, setAnimate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+
+  const setState = (s: PushState) => {
+    setStateRaw(s);
+    if (s === 'on' || s === 'off') localStorage.setItem(REMEMBERED, s);
+    else localStorage.removeItem(REMEMBERED);
+  };
 
   useEffect(() => {
     void getPushState().then((s) => {
       setState(s);
+      setChecked(true);
       if (s === 'on') void refreshSubscription().catch(() => undefined);
     });
   }, []);
 
   const run = async (action: () => Promise<string | null>) => {
+    setAnimate(true);
     setBusy(true);
     setNote(null);
     try {
@@ -55,7 +75,7 @@ export default function PromptSettings() {
             role="switch"
             aria-checked={on}
             aria-label="Daily prompt"
-            disabled={busy || state === null}
+            disabled={busy || !checked}
             onClick={() =>
               void run(async () => {
                 if (on) {
@@ -66,10 +86,10 @@ export default function PromptSettings() {
                 return "Prompts are on. You'll get one a day, at a random time.";
               })
             }
-            className={`relative shrink-0 w-[46px] h-7 rounded-full transition-colors duration-300 disabled:opacity-40 ${on ? 'bg-white/80' : 'bg-white/12'}`}
+            className={`relative shrink-0 w-[46px] h-7 rounded-full ${animate ? 'transition-colors duration-300' : ''} ${busy ? 'opacity-40' : ''} ${on ? 'bg-white/80' : 'bg-white/12'}`}
           >
             <span
-              className={`absolute top-[3px] left-[3px] w-[22px] h-[22px] rounded-full transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? 'translate-x-[18px] bg-[#111214]' : 'bg-white/70'}`}
+              className={`absolute top-[3px] left-[3px] w-[22px] h-[22px] rounded-full ${animate ? 'transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]' : ''} ${on ? 'translate-x-[18px] bg-[#111214]' : 'bg-white/70'}`}
             />
           </button>
         )}

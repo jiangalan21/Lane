@@ -37,7 +37,7 @@ An entry takes seconds: a title, how you're feeling, a photo or a short video, a
 Every entry becomes its own exhibit: the photo, the title, and your words laid out with room to breathe. The Collection shows every day you kept, month by month, like a photo library.
 
 **Reflection, on its own schedule.**
-Tonight shows one past memory at a time, picked at random. Swipe to drift to another, so the small moments get a second life.
+Tonight is a feed of your past memories in a shuffled order. Scroll down and older ones keep coming, so the small moments get a second life. Swipe sideways anywhere to move between tabs.
 
 ## Principles
 

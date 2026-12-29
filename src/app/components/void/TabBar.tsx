@@ -10,6 +10,8 @@ const TABS = [
   { path: '/profile', label: 'Profile', Icon: User },
 ] as const;
 const NEW_SLOT = 2;
+/** The tabs in order, left to right, for swiping between them. */
+export const TAB_PATHS = ['/', '/collection', '/profile'] as const;
 /** A finger has to travel this far (px) before a touch counts as a swipe. */
 const SWIPE_START = 12;
 
