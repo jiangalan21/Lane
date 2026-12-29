@@ -31,6 +31,24 @@ const siteDist = path.join(here, '..', '..', 'dist');
 /** The only repo and branch allowed to deploy from GitHub Actions. */
 const GITHUB_REPO = 'jiangalan21/Lane';
 const DEPLOY_BRANCH = 'main';
+/**
+ * GitHub's immutable IDs for that owner and repo. Since July 2026, repos that
+ * are new, renamed or transferred get OIDC subjects with the IDs added
+ * (`repo:owner@<ownerId>/name@<repoId>:ref:...`), so a deleted repo's name
+ * can't be re-created by someone else to inherit this trust.
+ * Look them up with: gh api repos/jiangalan21/Lane --jq '.owner.id, .id'
+ */
+const GITHUB_OWNER_ID = '146396165';
+const GITHUB_REPO_ID = '1464718010';
+/** OIDC `sub` values allowed to deploy: the ID-based form and the older name-only form. */
+function githubSubjects(): string[] {
+  const [owner, name] = GITHUB_REPO.split('/');
+  const ref = `ref:refs/heads/${DEPLOY_BRANCH}`;
+  return [
+    `repo:${owner}@${GITHUB_OWNER_ID}/${name}@${GITHUB_REPO_ID}:${ref}`,
+    `repo:${GITHUB_REPO}:${ref}`,
+  ];
+}
 /** Monthly spend (USD) that triggers a budget alert. */
 const MONTHLY_BUDGET = 5;
 
@@ -483,7 +501,8 @@ export class LaneStack extends cdk.Stack {
       assumedBy: new iam.WebIdentityPrincipal(github.oidcProviderArn, {
         StringEquals: {
           'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-          'token.actions.githubusercontent.com:sub': `repo:${GITHUB_REPO}:ref:refs/heads/${DEPLOY_BRANCH}`,
+          // Either subject format, both pinned to this repo's main branch.
+          'token.actions.githubusercontent.com:sub': githubSubjects(),
         },
       }),
     });
