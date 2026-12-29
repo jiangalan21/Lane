@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="public/logo.png" alt="Lane logo" width="128" />
+  <img src="docs/lane-banner.png" alt="Lane" width="720" />
 </p>
-
-<h1 align="center">Lane</h1>
 
 <p align="center">
   <em>Start strolling.</em><br />
