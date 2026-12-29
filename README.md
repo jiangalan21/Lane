@@ -57,7 +57,8 @@ These are ideas, not promises, and they'll change as people use it.
 - **Daily streaks.** Count the days you answered that day's prompt.
 - **Calendar-aware prompts.** Connect Google Calendar so the daily prompt avoids your meetings, and optionally offers a short entry right after an event.
 - **Photo-optional entries.** A more traditional journal page with a free-writing space, for the days without a picture.
-- **Albums** in the Collection, and a native iPhone app.
+- **Smart albums.** AI tags each entry when it's saved (an LLM reads your words, image recognition labels your photos), so the Albums tab fills itself by theme: friends, food, school, trips.
+- A native iPhone app.
 
 **The bigger picture.** Lane started as a counterweight to a work-hard life: a space for reflection at the end of the day. Long term, I'd like it to grow into a *minimalist* social space within my brand, BURNOUT: a virtual museum where each person builds rooms that reflect who they are, with private reflection always at the core and sharing as an optional second layer. It could connect with a desktop project I'm exploring, identity spaces built around the music playlists people make.
 
