@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
+import { markButtonBack } from '../nav';
 import { ChevronLeft } from 'lucide-react';
 import { entryGradient, useDeleteEntry, useEntry, usePrefetchNearEnd, type MediaView } from '../api/entries';
 import LogoMark from './void/LogoMark';
@@ -84,7 +85,10 @@ export default function PostDetailPage() {
   return (
     <article className="grid grid-cols-6 gap-x-2.5 gap-y-5 items-start">
       <button
-        onClick={() => navigate(-1)}
+        onClick={() => {
+          markButtonBack();
+          navigate(-1);
+        }}
         aria-label="Back"
         className="col-span-2 justify-self-start -ml-2 w-11 h-11 flex items-center justify-center text-white/70"
       >
