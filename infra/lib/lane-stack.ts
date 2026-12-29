@@ -44,8 +44,9 @@ export class LaneStack extends cdk.Stack {
       partitionKey: { name: 'PK', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'SK', type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PROVISIONED,
-      readCapacity: 5,
-      writeCapacity: 5,
+      // 20 + the index's 5 = the 25 read and 25 write units that are always free.
+      readCapacity: 20,
+      writeCapacity: 20,
       // Diary data: keep the table even if the stack is destroyed.
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
@@ -56,8 +57,8 @@ export class LaneStack extends cdk.Stack {
       indexName: 'GSI1',
       partitionKey: { name: 'GSI1PK', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'GSI1SK', type: dynamodb.AttributeType.STRING },
-      readCapacity: 1,
-      writeCapacity: 1,
+      readCapacity: 5,
+      writeCapacity: 5,
     });
 
     const fn = (
@@ -121,11 +122,16 @@ export class LaneStack extends cdk.Stack {
     // Who you are comes from the verified Cognito token, never the request.
     const entryEnv = { TABLE_NAME: entries.tableName, MEDIA_BUCKET: media.bucketName };
 
-    // Sign-in: a Cognito user pool. Self sign-up is off, so only accounts you
-    // create (admin-create-user) can sign in. Sign in with email.
+    // Sign-in: a Cognito user pool. Anyone can sign up with an email address;
+    // Cognito emails a 6-digit code to prove it's theirs before they can sign in.
     const userPool = new cognito.UserPool(this, 'UserPool', {
       userPoolName: 'lane-users',
-      selfSignUpEnabled: false,
+      selfSignUpEnabled: true,
+      userVerification: {
+        emailStyle: cognito.VerificationEmailStyle.CODE,
+        emailSubject: 'Your Lane code',
+        emailBody: 'Welcome to Lane. Your code is {####}',
+      },
       signInAliases: { email: true },
       autoVerify: { email: true },
       standardAttributes: { email: { required: true, mutable: true } },
@@ -253,9 +259,46 @@ export class LaneStack extends cdk.Stack {
       // Push services want a way to reach the sender; the site URL is enough.
       VAPID_SUBJECT: siteUrl,
     };
+    // Alerts and feedback go to one topic; your email subscribes once (README).
+    const alerts = new sns.Topic(this, 'AlertsTopic', { displayName: 'Lane alerts' });
+
     const subscribePush = fn('SubscribePushFn', 'push/subscribe.ts', { TABLE_NAME: entries.tableName });
     const unsubscribePush = fn('UnsubscribePushFn', 'push/unsubscribe.ts', { TABLE_NAME: entries.tableName });
-    const sendPrompts = fn('SendPromptsFn', 'push/send-prompts.ts', pushEnv, cdk.Duration.minutes(1));
+    const sendPrompts = fn('SendPromptsFn', 'push/send-prompts.ts', pushEnv, cdk.Duration.minutes(5));
+
+    // Feedback from the Profile page: saved under PK = FEEDBACK and emailed to you.
+    const createFeedback = fn('CreateFeedbackFn', 'feedback/create.ts', {
+      TABLE_NAME: entries.tableName,
+      FEEDBACK_TOPIC_ARN: alerts.topicArn,
+    });
+    entries.grant(createFeedback, 'dynamodb:PutItem');
+    alerts.grantPublish(createFeedback);
+
+    // Delete my account: the caller's items, every version of their files,
+    // then their Cognito user. Scoped to their own data by the token's sub.
+    const deleteAccount = fn(
+      'DeleteAccountFn',
+      'account/delete.ts',
+      { ...entryEnv, USER_POOL_ID: userPool.userPoolId },
+      cdk.Duration.seconds(60),
+    );
+    entries.grant(deleteAccount, 'dynamodb:Query', 'dynamodb:BatchWriteItem');
+    deleteAccount.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['s3:ListBucketVersions'],
+        resources: [media.bucketArn],
+        conditions: { StringLike: { 's3:prefix': ['users/*'] } },
+      }),
+    );
+    deleteAccount.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['s3:DeleteObject', 's3:DeleteObjectVersion'],
+        resources: [media.arnForObjects('users/*')],
+      }),
+    );
+    deleteAccount.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ['cognito-idp:AdminDeleteUser'], resources: [userPool.userPoolArn] }),
+    );
 
     entries.grant(subscribePush, 'dynamodb:UpdateItem');
     entries.grant(unsubscribePush, 'dynamodb:DeleteItem');
@@ -311,10 +354,13 @@ export class LaneStack extends cdk.Stack {
     route('/uploads', apigwv2.HttpMethod.POST, createUpload);
     route('/push/subscriptions', apigwv2.HttpMethod.POST, subscribePush);
     route('/push/subscriptions', apigwv2.HttpMethod.DELETE, unsubscribePush);
+    route('/feedback', apigwv2.HttpMethod.POST, createFeedback);
+    route('/account', apigwv2.HttpMethod.DELETE, deleteAccount);
 
     // Cap traffic so a bug or an abusive client can't run up the bill.
     const stage = api.defaultStage?.node.defaultChild as apigwv2.CfnStage;
-    stage.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
+    // 50/s is roomy for a launch-day spike and still caps a runaway bill.
+    stage.defaultRouteSettings = { throttlingRateLimit: 50, throttlingBurstLimit: 100 };
 
     // Upload the built site (run `npm run build` in the repo root first).
     // Only assets/ has content-hashed names, so only it is cached for a year.
@@ -357,7 +403,6 @@ export class LaneStack extends cdk.Stack {
     // ---- Alerts: one topic for alarms and the budget. Subscribe your email to
     // it once from your PC (see the README), so the address never lands in
     // this public repo. CloudFormation leaves subscriptions it didn't make alone.
-    const alerts = new sns.Topic(this, 'AlertsTopic', { displayName: 'Lane alerts' });
     alerts.addToResourcePolicy(
       new iam.PolicyStatement({
         principals: [new iam.ServicePrincipal('budgets.amazonaws.com')],

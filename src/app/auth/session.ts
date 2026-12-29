@@ -1,9 +1,10 @@
 import { getConfig } from '../api/config';
 
 /**
- * Talks to Cognito directly over HTTPS (no SDK): InitiateAuth for sign-in and
- * refresh, RespondToAuthChallenge for the first-login "set a new password"
- * step, RevokeToken for sign-out.
+ * Talks to Cognito directly over HTTPS (no SDK): SignUp + ConfirmSignUp for
+ * new accounts, InitiateAuth for sign-in and refresh, ForgotPassword +
+ * ConfirmForgotPassword to reset, RespondToAuthChallenge for the first-login
+ * "set a new password" step, RevokeToken for sign-out.
  *
  * Tokens are kept in localStorage so you stay signed in across reloads. The
  * access token (1 hour) goes on every API call; the refresh token (30 days)
@@ -24,7 +25,28 @@ export type SignInResult =
   | { kind: 'signedIn' }
   | { kind: 'newPasswordRequired'; session: string; email: string };
 
-export class AuthError extends Error {}
+export class AuthError extends Error {
+  constructor(
+    message: string,
+    /** Cognito's error type, such as UserNotConfirmedException. */
+    public readonly code = '',
+  ) {
+    super(message);
+  }
+}
+
+/** Friendlier words for the errors people actually hit. */
+const FRIENDLY: Record<string, string> = {
+  NotAuthorizedException: 'Incorrect email or password.',
+  UserNotFoundException: 'Incorrect email or password.',
+  UsernameExistsException: 'An account with this email already exists. Try signing in.',
+  CodeMismatchException: "That code doesn't match. Check the latest email.",
+  ExpiredCodeException: 'That code has expired. Send a new one.',
+  LimitExceededException: 'Too many tries. Wait a few minutes and try again.',
+  TooManyRequestsException: 'Too many tries. Wait a few minutes and try again.',
+  // Cognito's built-in email sender allows 50 emails a day per account.
+  CodeDeliveryFailureException: "Couldn't send the email right now. Please try again later.",
+};
 
 type Listener = (signedIn: boolean) => void;
 const listeners = new Set<Listener>();
@@ -63,13 +85,10 @@ async function cognito<T>(action: string, body: Record<string, unknown>): Promis
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const type = String((data as { __type?: string }).__type ?? '');
-    const message = String((data as { message?: string }).message ?? 'Sign-in failed');
-    if (type.includes('NotAuthorized') || type.includes('UserNotFound')) {
-      throw new AuthError('Incorrect email or password.');
-    }
-    if (type.includes('InvalidPassword')) throw new AuthError(message);
-    throw new AuthError(message);
+    // __type can look like "com.amazonaws...#CodeMismatchException".
+    const code = String((data as { __type?: string }).__type ?? '').split('#').pop() ?? '';
+    const message = String((data as { message?: string }).message ?? 'Something went wrong');
+    throw new AuthError(FRIENDLY[code] ?? message, code);
   }
   return data as T;
 }
@@ -102,6 +121,46 @@ export async function signIn(email: string, password: string): Promise<SignInRes
   storeResult(email, r.AuthenticationResult);
   return { kind: 'signedIn' };
 }
+
+/** Creates an account; Cognito emails a 6-digit code to confirm the address. */
+export async function signUp(email: string, password: string) {
+  const { userPoolClientId } = await getConfig();
+  await cognito('SignUp', {
+    ClientId: userPoolClientId,
+    Username: email,
+    Password: password,
+    UserAttributes: [{ Name: 'email', Value: email }],
+  });
+}
+
+export async function confirmSignUp(email: string, code: string) {
+  const { userPoolClientId } = await getConfig();
+  await cognito('ConfirmSignUp', { ClientId: userPoolClientId, Username: email, ConfirmationCode: code });
+}
+
+export async function resendSignUpCode(email: string) {
+  const { userPoolClientId } = await getConfig();
+  await cognito('ResendConfirmationCode', { ClientId: userPoolClientId, Username: email });
+}
+
+/** Emails a reset code (silently does nothing for unknown emails). */
+export async function forgotPassword(email: string) {
+  const { userPoolClientId } = await getConfig();
+  await cognito('ForgotPassword', { ClientId: userPoolClientId, Username: email });
+}
+
+export async function resetPassword(email: string, code: string, newPassword: string) {
+  const { userPoolClientId } = await getConfig();
+  await cognito('ConfirmForgotPassword', {
+    ClientId: userPoolClientId,
+    Username: email,
+    ConfirmationCode: code,
+    Password: newPassword,
+  });
+}
+
+/** After deleting the account: forget the session without calling Cognito. */
+export const forgetSession = () => save(null);
 
 /** First sign-in with a temporary password: choose a permanent one. */
 export async function completeNewPassword(email: string, session: string, newPassword: string) {
