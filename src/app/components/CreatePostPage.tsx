@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { markButtonBack } from '../nav';
 import { ChevronLeft, X } from 'lucide-react';
 import { useCreateEntry } from '../api/entries';
 import { takeCaptures } from '../capture';
@@ -122,7 +123,10 @@ export default function CreatePostPage() {
   return (
     <div className="flex flex-col gap-7">
       <header className="flex items-center justify-between">
-        <button onClick={() => navigate(-1)} aria-label="Back" className="-ml-2 w-11 h-11 flex items-center justify-center text-white/70">
+        <button onClick={() => {
+          markButtonBack();
+          navigate(-1);
+        }} aria-label="Back" className="-ml-2 w-11 h-11 flex items-center justify-center text-white/70">
           <ChevronLeft className="w-6 h-6" strokeWidth={1.2} />
         </button>
         <span className="label">
